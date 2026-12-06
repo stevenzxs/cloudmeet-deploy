@@ -187,8 +187,8 @@ jobs:
           set -euo pipefail
           cp config/Caddyfile.public-acme staging/Caddyfile.public-acme
           cp config/Caddyfile.private-ca staging/Caddyfile.private-ca
-          cp skills/server-build-deploy/templates/.env.example staging/default.env.example
-          cp skills/server-build-deploy/INSTALL.md staging/INSTALL.md
+          cp deploy/bundle.env.example staging/default.env.example
+          cp deploy/BUNDLE-INSTALL.md staging/INSTALL.md
           ARCHITECTURE="$ARCHITECTURE" MODE="$MODE" BUNDLE_VERSION="$BUNDLE_VERSION" node - <<'JS'
           const fs = require('node:fs'); const path = require('node:path');
           const { buildManifest, validateBundleLayout, checksumFile, buildComposeBundle, buildBundleReadme, selectClientAsset, POSTGRES_IMAGE } = require('./deploy/release-bundle.cjs');

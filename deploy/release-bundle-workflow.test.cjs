@@ -53,3 +53,9 @@ test('checks both OCI and Docker manifest/index media types for image platforms'
   assert.match(workflow,/manifest\.v2\+json/);
   assert.match(workflow,/docker','manifest','inspect','--verbose'/);
 });
+
+test('bundle assembly does not depend on deleted skill directories', () => {
+  assert.match(workflow,/cp deploy\/bundle\.env\.example staging\/default\.env\.example/);
+  assert.match(workflow,/cp deploy\/BUNDLE-INSTALL\.md staging\/INSTALL\.md/);
+  assert.doesNotMatch(workflow,/skills\/server-build-deploy/);
+});
