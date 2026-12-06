@@ -1,0 +1,38 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const workflow = fs.readFileSync(path.join(__dirname, '../.github/workflows/release-deployment-bundle.yml'), 'utf8');
+
+test('dispatches one architecture and mode, serializing ledger/release mutation', () => {
+  assert.match(workflow, /architecture:[\s\S]*options:\s*\[amd64, arm64\]/);
+  assert.match(workflow, /mode:[\s\S]*options:\s*\[online, offline\]/);
+  assert.match(workflow, /concurrency:/);
+  assert.match(workflow, /cancel-in-progress:\s*false/);
+  assert.match(workflow, /group:\s*cloudmeet-deployment-ledger/);
+});
+
+test('grants package permissions only where needed and never dispatches upstream builds', () => {
+  assert.match(workflow, /packages:\s*read/);
+  assert.match(workflow, /contents:\s*write/);
+  assert.doesNotMatch(workflow, /workflow_dispatches|gh workflow run|repository_dispatch/);
+});
+
+test('uses main for ledger allocation and publishes to the canonical repository', () => {
+  assert.match(workflow, /ref:\s*main/);
+  assert.match(workflow, /stevenzxs\/cloudmeet-deploy/);
+});
+
+test('resolves source-release images from canonical deployment release evidence', () => {
+  assert.match(workflow,/DEPLOYMENT_REPOSITORY/);
+  assert.match(workflow,/images\.json/);
+  assert.match(workflow,/--paginate/);
+  assert.match(workflow,/deployment_tag/);
+  assert.doesNotMatch(workflow,/repo=\$\(node -p .*SOURCE_REPOSITORIES.*\)[\s\S]{0,160}release_tag/);
+});
+
+test('validates generated archive size only after creating the archive', () => {
+  assert.ok(workflow.indexOf('tar -czf') < workflow.indexOf('size=$(stat -c'));
+  assert.match(workflow,/test "\$size" -lt 2147483648/);
+});

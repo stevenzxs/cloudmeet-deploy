@@ -1,0 +1,263 @@
+name: Assemble CloudMeet deployment bundle
+
+on:
+  workflow_dispatch:
+    inputs:
+      architecture:
+        description: Server image architecture
+        type: choice
+        required: true
+        options: [amd64, arm64]
+      mode:
+        description: Package connectivity mode
+        type: choice
+        required: true
+        options: [online, offline]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudmeet-deployment-bundle
+  cancel-in-progress: false
+
+jobs:
+  allocate:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: cloudmeet-deployment-ledger
+      cancel-in-progress: false
+    outputs:
+      version: ${{ steps.allocate.outputs.version }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.22.0'
+      - name: Allocate bundle version
+        id: allocate
+        run: |
+          node deploy/version-ledger.cjs --ledger=deploy/version-ledger.json --run-id="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --output="$RUNNER_TEMP/allocation.json"
+          version=$(node -p "require('$RUNNER_TEMP/allocation.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add deploy/version-ledger.json
+          git commit -m "chore: allocate deployment bundle $version"
+          git push origin HEAD:main
+
+  assemble:
+    needs: allocate
+    runs-on: ${{ inputs.architecture == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: read
+    env:
+      ARCHITECTURE: ${{ inputs.architecture }}
+      MODE: ${{ inputs.mode }}
+      BUNDLE_VERSION: ${{ needs.allocate.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+      DEPLOYMENT_REPOSITORY: stevenzxs/cloudmeet-deploy
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.22.0'
+      - name: Validate inputs and prepare directories
+        run: |
+          node -e "require('./deploy/release-bundle.cjs').validateSelection({architecture: process.env.ARCHITECTURE, mode: process.env.MODE})"
+          mkdir -p staging/config staging/images staging/clients/android staging/clients/electron
+      - name: Resolve formal service Releases and Prosody image version
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p downloads/service
+          release_repo=$(node -p "require('./deploy/release-bundle.cjs').DEPLOYMENT_REPOSITORY")
+          for service in gateway app-web api web jicofo jvb; do
+            repo=$(node -p "require('./deploy/release-bundle.cjs').SOURCE_REPOSITORIES['$service']")
+            release=$(gh api "repos/$repo/releases?per_page=100" | jq -cer '[.[] | select(.draft == false and .prerelease == false and .published_at != null)] | sort_by(.published_at) | last // error("no formal release")')
+            batch=$(jq -r '.tag_name' <<<"$release")
+            batch=$(gh api "repos/$release_repo/releases?per_page=100" --paginate | jq -cer --arg source "$repo" --arg source_tag "$(jq -r '.tag_name' <<<"$release")" --arg service "$service" '[.[] | select(.draft == false and .prerelease == false) | select(any(.assets[]; .name == ($service + "-build-evidence.json"))) | select(.body != null and (.body | contains($source_tag) or contains($source)))] | sort_by(.published_at) | last // error("no published bundle mapping this source release")')
+            batch=$(jq -r '.tag_name' <<<"$batch")
+            jq --arg tag "$batch" '. + {deployment_tag:$tag}' <<<"$release" > "staging/${service}-release.json"
+            printf '%s\n' "$batch" > "staging/${service}-tag"
+          done
+          package=cloudmeet-prosody
+          gh api "user/packages/container/$package/versions?per_page=100" > staging/prosody-versions.json
+          version=$(node -e "const v=require('./staging/prosody-versions.json').flatMap(x=>(x.metadata?.container?.tags||[]).filter(t=>/^\\d+\\.\\d+\\.\\d+$/.test(t)).map(tag=>({tag,digest:x.name,created_at:x.created_at}))).sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at)); if(!v.length)process.exit(2);process.stdout.write(JSON.stringify(v[0]))")
+          tag=$(jq -r '.tag' <<<"$version")
+          digest=$(jq -r '.digest' <<<"$version")
+          printf '%s\n' "$tag" > staging/prosody-tag
+          docker buildx imagetools inspect "ghcr.io/stevenzxs/$package:$tag" >/dev/null
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          printf '%s\n' "ghcr.io/stevenzxs/$package:$tag@$digest" > staging/prosody-image
+      - name: Resolve and download client Releases
+        shell: bash
+        run: |
+          set -euo pipefail
+          for client in android electron; do
+            repo=$(node -p "require('./deploy/release-bundle.cjs').SOURCE_REPOSITORIES['$client']")
+            release=$(gh api "repos/$repo/releases?per_page=100" | jq -cer '[.[] | select(.draft == false and .prerelease == false and .published_at != null)] | sort_by(.published_at) | last // error("no formal release")')
+            tag=$(jq -r '.tag_name' <<<"$release")
+            asset=$(node -e "const r=JSON.parse(process.argv[1]);console.log(require('./deploy/release-bundle.cjs').selectClientAsset({release:r,client:process.argv[2]}).name)" "$release" "$client")
+            mkdir -p "staging/clients/$client"
+            gh release download "$tag" --repo "$repo" --pattern "$asset" --dir "staging/clients/$client"
+            printf '%s\n' "$release" > "staging/${client}-release.json"
+          done
+      - name: Resolve immutable service digests
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, subprocess
+          services = {service: f'ghcr.io/stevenzxs/cloudmeet-{service}' for service in ['gateway','app-web','api','web','prosody','jicofo','jvb']}
+          result = {}
+          for service, image in services.items():
+            if service == 'prosody':
+              tag = open('staging/prosody-tag').read().strip()
+              reference = open('staging/prosody-image').read().strip().split('@',1)[1]
+            else:
+              release = json.load(open(f'staging/{service}-release.json'))
+              tag = release['deployment_tag']
+              evidence_path=f'staging/{service}-images.json'
+              subprocess.run(['gh','release','download',release['deployment_tag'],'--repo',os.environ['DEPLOYMENT_REPOSITORY'],'--pattern','images.json','--output',evidence_path],check=True)
+              mapping=json.load(open(evidence_path))['images']
+              reference=mapping[service].split('@',1)[1]
+              tag='digest-pinned'
+            digest = reference.split('@')[-1]
+            immutable = f'{image}@{digest}'
+            inspection = subprocess.check_output(['docker','buildx','imagetools','inspect',immutable,'--raw'], text=True)
+            manifest = json.loads(inspection)
+            platforms = {f"{p.get('platform',{}).get('os')}/{p.get('platform',{}).get('architecture')}" for p in manifest.get('manifests', [])}
+            arch = os.environ['ARCHITECTURE']
+            if manifest.get('mediaType','').endswith('image.manifest.v1+json'):
+              config = json.loads(subprocess.check_output(['docker','manifest','inspect','--verbose',immutable], text=True))
+              platform = config.get('Descriptor',{}).get('platform',{})
+              platforms.add(f"{platform.get('os')}/{platform.get('architecture')}")
+            if f'linux/{arch}' not in platforms:
+              raise SystemExit(f'{service} {digest} has no linux/{arch} image manifest')
+            result[service] = {'repository': image, 'tag': tag, 'digest': digest, 'reference': f'{image}@{digest}', 'sourceReference': reference}
+          json.dump(result, open('staging/service-images.json','w'), indent=2)
+          PY
+      - name: Pull and archive selected platform images (offline only)
+        if: inputs.mode == 'offline'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, subprocess
+          images = json.load(open('staging/service-images.json'))
+          arch = os.environ['ARCHITECTURE']
+          for service, identity in images.items():
+              source = f"{identity['repository']}@{identity['digest']}"
+              local = f'cloudmeet-bundle/{service}:{arch}'
+              subprocess.run(['docker','pull','--platform',f'linux/{arch}',source],check=True)
+              subprocess.run(['docker','tag',source,local],check=True)
+              subprocess.run(['docker','save','--output',f'staging/images/{service}.tar',local],check=True)
+          postgres = 'postgres:16.13@sha256:5d143123fdf80462d1778cd4f24b9f7ca13c87174bca19141fb194c5a1ebca59'
+          subprocess.run(['docker','pull','--platform',f'linux/{arch}',postgres],check=True)
+          subprocess.run(['docker','tag',postgres,f'cloudmeet-bundle/postgres:{arch}'],check=True)
+          subprocess.run(['docker','save','--output',f'staging/images/postgres.tar',f'cloudmeet-bundle/postgres:{arch}'],check=True)
+          PY
+      - name: Assemble, validate and checksum bundle
+        env:
+          IMAGE_GATEWAY: ghcr.io/stevenzxs/cloudmeet-gateway:validation@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          IMAGE_APP_WEB: ghcr.io/stevenzxs/cloudmeet-app-web:validation@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          IMAGE_API: ghcr.io/stevenzxs/cloudmeet-api:validation@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          IMAGE_WEB: ghcr.io/stevenzxs/cloudmeet-web:validation@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          IMAGE_PROSODY: ghcr.io/stevenzxs/cloudmeet-prosody:validation@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          IMAGE_JICOFO: ghcr.io/stevenzxs/cloudmeet-jicofo:validation@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          IMAGE_JVB: ghcr.io/stevenzxs/cloudmeet-jvb:validation@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          IMAGE_API_POSTGRES: postgres:16.13@sha256:5d143123fdf80462d1778cd4f24b9f7ca13c87174bca19141fb194c5a1ebca59
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp config/Caddyfile.public-acme staging/Caddyfile.public-acme
+          cp config/Caddyfile.private-ca staging/Caddyfile.private-ca
+          cp skills/server-build-deploy/templates/.env.example staging/default.env.example
+          cp skills/server-build-deploy/INSTALL.md staging/INSTALL.md
+          ARCHITECTURE="$ARCHITECTURE" MODE="$MODE" BUNDLE_VERSION="$BUNDLE_VERSION" node - <<'JS'
+          const fs = require('node:fs'); const path = require('node:path');
+          const { buildManifest, validateBundleLayout, checksumFile, buildComposeBundle, buildBundleReadme, selectClientAsset, POSTGRES_IMAGE } = require('./deploy/release-bundle.cjs');
+          (async () => {
+              const images=JSON.parse(fs.readFileSync('staging/service-images.json'));
+              const bundleCompose=buildComposeBundle({compose:fs.readFileSync('config/docker-compose.yml','utf8'),images,mode:process.env.MODE,architecture:process.env.ARCHITECTURE});
+              const compose=bundleCompose.compose;
+              fs.writeFileSync('staging/compose.yaml',compose);
+              const imageEnv=bundleCompose.env;
+              fs.writeFileSync('staging/IMAGE-REFERENCES',imageEnv);
+              const defaults=fs.readFileSync('staging/default.env.example','utf8');
+              const values=Object.fromEntries(imageEnv.trim().split('\n').map(line=>line.split('=')));
+              const rendered=defaults.replace(/^IMAGE_[A-Z_]+=.*$/gm,line=>`${line.split('=')[0]}=${values[line.split('=')[0]]}`);
+              if(/^IMAGE_[A-Z_]+=REPLACE/m.test(rendered)) throw new Error('An image placeholder was not resolved');
+              fs.writeFileSync('staging/default.env.example',rendered);
+              fs.writeFileSync('staging/image-references.json',JSON.stringify({references:bundleCompose.references,archives:process.env.MODE==='offline'?['gateway','app-web','api','web','prosody','jicofo','jvb','postgres']:[]},null,2)+'\n');
+              const references=bundleCompose.serviceReferences.map((_,index)=>['gateway','app-web','api','web','prosody','jicofo','jvb'][index]);
+              const files=[]; const walk=(d)=>fs.readdirSync(d,{withFileTypes:true}).forEach(e=>e.isDirectory()?walk(path.join(d,e.name)):files.push(path.relative('staging',path.join(d,e.name)).replaceAll('\\','/'))); walk('staging');
+              const services=['gateway','app-web','api','web','prosody','jicofo','jvb'];
+              const archives=files.filter(f=>f.startsWith('images/'));
+              const imageTags=process.env.MODE==='offline'?[...services.map(s=>`cloudmeet-bundle/${s}:${process.env.ARCHITECTURE}`),`cloudmeet-bundle/postgres:${process.env.ARCHITECTURE}`]:[];
+              validateBundleLayout({root:{files,imageArchives:archives,imageReferences:references,imageTags},architecture:process.env.ARCHITECTURE,mode:process.env.MODE,expectedServices:services});
+              const releases={}; for(const [key,file] of Object.entries({gateway:'gateway-release.json','app-web':'app-web-release.json',api:'api-release.json',web:'web-release.json',jicofo:'jicofo-release.json',jvb:'jvb-release.json',android:'android-release.json',electron:'electron-release.json'})){const r=JSON.parse(fs.readFileSync(`staging/${file}`));releases[key]={tag:r.tag_name,url:r.html_url,asset: key==='android'||key==='electron' ? selectClientAsset({release:r,client:key}).name : null};}
+              const p=fs.readFileSync('staging/prosody-image','utf8').trim().match(/^(.*?):([^:@]+)@(sha256:[a-f0-9]{64})$/);
+              const manifest=buildManifest({architecture:process.env.ARCHITECTURE,mode:process.env.MODE,bundleVersion:process.env.BUNDLE_VERSION,releases,prosody:{tag:p[2],digest:p[3]}});
+              manifest.images=JSON.parse(fs.readFileSync('staging/service-images.json'));
+              manifest.postgres=POSTGRES_IMAGE;
+              fs.writeFileSync('staging/manifest.json',JSON.stringify(manifest,null,2)+'\n');
+              fs.writeFileSync('staging/README.md',buildBundleReadme({bundleVersion:process.env.BUNDLE_VERSION,architecture:process.env.ARCHITECTURE,mode:process.env.MODE}));
+              const checksumFiles=[]; const collect=(d)=>fs.readdirSync(d,{withFileTypes:true}).forEach(e=>e.isDirectory()?collect(path.join(d,e.name)):checksumFiles.push(path.relative('staging',path.join(d,e.name)).replaceAll('\\','/'))); collect('staging');
+              const checksums=[];for(const file of checksumFiles.filter(f=>f!=='SHA256SUMS')) checksums.push(`${await checksumFile(path.join('staging',file))}  ${file}`);
+              fs.writeFileSync('staging/SHA256SUMS',checksums.join('\n')+'\n');
+          })().catch(e=>{console.error(e);process.exitCode=1});
+          JS
+          (cd staging && sha256sum --check SHA256SUMS)
+          (cd staging && docker compose --env-file default.env.example -f compose.yaml config --quiet)
+          if [[ "$MODE" == offline ]]; then
+            for service in gateway app-web api web prosody jicofo jvb; do docker load --input "staging/images/${service}.tar" >/dev/null; done
+            docker load --input staging/images/postgres.tar >/dev/null
+            for service in gateway app-web api web prosody jicofo jvb; do docker image inspect "cloudmeet-bundle/${service}:${ARCHITECTURE}" >/dev/null; done
+            docker image inspect "cloudmeet-bundle/postgres:${ARCHITECTURE}" >/dev/null
+          fi
+          tar -czf "cloudmeet-deployment-${BUNDLE_VERSION}-${ARCHITECTURE}-${MODE}.tar.gz" -C staging .
+          size=$(stat -c '%s' "cloudmeet-deployment-${BUNDLE_VERSION}-${ARCHITECTURE}-${MODE}.tar.gz")
+          test "$size" -lt 2147483648 || { echo "Bundle archive exceeds the 2 GiB single-asset limit ($size bytes)" >&2; exit 1; }
+          sha256sum "cloudmeet-deployment-${BUNDLE_VERSION}-${ARCHITECTURE}-${MODE}.tar.gz" > "cloudmeet-deployment-${BUNDLE_VERSION}-${ARCHITECTURE}-${MODE}.tar.gz.sha256"
+      - name: Upload assembled bundle artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: cloudmeet-deployment-${{ needs.allocate.outputs.version }}-${{ inputs.architecture }}-${{ inputs.mode }}
+          path: cloudmeet-deployment-${{ needs.allocate.outputs.version }}-${{ inputs.architecture }}-${{ inputs.mode }}.tar.gz*
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    needs: [allocate, assemble]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.allocate.outputs.version }}
+      ARCHITECTURE: ${{ inputs.architecture }}
+      MODE: ${{ inputs.mode }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: stevenzxs/cloudmeet-deploy
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: cloudmeet-deployment-${{ needs.allocate.outputs.version }}-${{ inputs.architecture }}-${{ inputs.mode }}
+      - name: Publish bundle release
+        run: |
+          set -euo pipefail
+          archive="cloudmeet-deployment-${VERSION}-${ARCHITECTURE}-${MODE}.tar.gz"
+          tag="deployment-bundle-v${VERSION}-${ARCHITECTURE}-${MODE}"
+          notes=$(printf 'CloudMeet deployment bundle %s\nArchitecture: %s\nMode: %s\nSee manifest.json for independently resolved source versions.\nPUBLISHED_NOT_DEPLOYED.' "$VERSION" "$ARCHITECTURE" "$MODE")
+          gh release create "$tag" "$archive" "$archive.sha256" --repo "$GH_REPO" --title "$tag" --latest=false --notes "$notes"

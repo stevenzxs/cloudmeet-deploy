@@ -4,6 +4,14 @@
 !/.githooks/
 !/AGENTS.md
 !/README.md
+!/deploy/
+!/deploy/version-ledger.cjs
+!/deploy/version-ledger.json
+!/deploy/version-ledger.test.cjs
+!/deploy/release-bundle.cjs
+!/deploy/release-bundle.test.cjs
+!/deploy/release-bundle-workflow.test.cjs
+!/deploy/release-bundle-skill.test.cjs
 !/client.env.example
 !/config/
 /config/*
@@ -12,6 +20,9 @@
 !/config/version-policy.json
 !/config/h5-source.json
 !/docs/
+!/docs/superpowers/
+!/docs/superpowers/specs/
+!/docs/superpowers/plans/
 !/config/signing-policy.json
 !/config/Caddyfile
 !/config/Caddyfile.private-ca

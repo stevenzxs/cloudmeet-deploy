@@ -1,0 +1,124 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {
+  validateSelection,
+  selectFormalRelease,
+  selectRequiredAssets,
+  buildManifest,
+  validateBundleLayout,
+  resolveComposeImages,
+  imageForRelease,
+  serviceImageRepository,
+  validateDigestPlatform,
+  selectClientAsset,
+  buildImageEnvironment,
+  buildComposeBundle,
+  buildBundleReadme,
+} = require('./release-bundle.cjs');
+
+test('accepts only supported architecture and package mode', () => {
+  assert.deepEqual(validateSelection({ architecture: 'amd64', mode: 'online' }), { architecture: 'amd64', mode: 'online' });
+  assert.throws(() => validateSelection({ architecture: 'armv7', mode: 'online' }), /architecture/);
+  assert.throws(() => validateSelection({ architecture: 'arm64', mode: 'hybrid' }), /mode/);
+});
+
+test('selects latest formal release and rejects absence of one', () => {
+  const releases = [
+    { tag_name: 'v3', draft: false, prerelease: true, published_at: '2026-12-03T00:00:00Z' },
+    { tag_name: 'v2', draft: false, prerelease: false, published_at: '2026-12-02T00:00:00Z' },
+    { tag_name: 'v4', draft: true, prerelease: false, published_at: '2026-12-04T00:00:00Z' },
+  ];
+  assert.equal(selectFormalRelease(releases).tag_name, 'v2');
+  assert.throws(() => selectFormalRelease(releases.slice(0, 1)), /formal release/);
+});
+
+test('requires exactly one matching release asset', () => {
+  const release = { tag_name: 'v1', html_url: 'https://github.com/example/repo/releases/tag/v1', assets: [{ name: 'app.tar.gz', browser_download_url: 'https://example/app.tar.gz' }] };
+  assert.equal(selectRequiredAssets({ repository: 'example/repo', release, assetContract: /^app\.tar\.gz$/ }).length, 1);
+  assert.throws(() => selectRequiredAssets({ repository: 'example/repo', release: { ...release, assets: [] }, assetContract: /^app\.tar\.gz$/ }), /required asset/);
+  assert.throws(() => selectRequiredAssets({ repository: 'example/repo', release: { ...release, assets: [...release.assets, release.assets[0]] }, assetContract: /^app\.tar\.gz$/ }), /ambiguous/i);
+});
+
+test('records independently selected source versions and Prosody image identity', () => {
+  const manifest = buildManifest({
+    architecture: 'arm64', mode: 'online', bundleVersion: '0.1.0',
+    releases: { api: { tag: 'v1' }, android: { tag: 'r3' }, electron: { tag: 'r9' } },
+    prosody: { tag: 'stable-11248.2', digest: `sha256:${'a'.repeat(64)}` },
+  });
+  assert.equal(manifest.releases.api.tag, 'v1');
+  assert.equal(manifest.releases.android.tag, 'r3');
+  assert.equal(manifest.releases.electron.tag, 'r9');
+  assert.deepEqual(manifest.prosody, { tag: 'stable-11248.2', digest: `sha256:${'a'.repeat(64)}` });
+  assert.equal(manifest.architecture, 'arm64');
+});
+
+test('requires seven service references and client payloads in both modes', () => {
+  const services = ['gateway', 'app-web', 'api', 'web', 'prosody', 'jicofo', 'jvb'];
+  const online = { files: ['clients/android/app.apk', 'clients/electron/app.msi'], imageArchives: [], imageReferences: services.map(s=>`IMAGE_${s.replaceAll('-','_').toUpperCase()}`) };
+  assert.equal(validateBundleLayout({ root: online, architecture: 'amd64', mode: 'online', expectedServices: services }), true);
+  assert.throws(() => validateBundleLayout({ root: { ...online, imageArchives: ['images/api.tar'] }, architecture: 'amd64', mode: 'online', expectedServices: services }), /online.*image archive/i);
+  const offline = { files: online.files, imageArchives: [...services.map(s => `images/${s}.tar`), 'images/postgres.tar'], imageReferences: services, imageTags:[...services.map(s=>`cloudmeet-bundle/${s}:arm64`),'cloudmeet-bundle/postgres:arm64'] };
+  assert.equal(validateBundleLayout({ root: offline, architecture: 'arm64', mode: 'offline', expectedServices: services }), true);
+  assert.throws(() => validateBundleLayout({ root: { ...offline, imageArchives: offline.imageArchives.slice(1) }, architecture: 'arm64', mode: 'offline', expectedServices: services }), /image archive/i);
+  assert.throws(() => validateBundleLayout({root:{...offline,imageTags:[]},architecture:'arm64',mode:'offline',expectedServices:services}),/local tag/i);
+});
+
+test('rewrites Compose image references to immutable digests and local archive tags', () => {
+  const compose = `services:\n  gateway:\n    image: \u0024{IMAGE_GATEWAY:?required}\n  api-postgres:\n    image: \u0024{IMAGE_API_POSTGRES:?required}\n`;
+  const result = resolveComposeImages(compose, {
+    ...Object.fromEntries(['gateway','app-web','api','web','prosody','jicofo','jvb'].map(name=>[name,{repository:`ghcr.io/stevenzxs/cloudmeet-${name}`,tag:'v1',reference:`ghcr.io/stevenzxs/cloudmeet-${name}:v1@sha256:${'b'.repeat(64)}`,digest:`sha256:${'b'.repeat(64)}`}]))
+  }, { mode: 'offline', architecture: 'amd64' });
+  assert.match(result.compose, /image: cloudmeet-bundle\/gateway:amd64/);
+  assert.match(result.compose, /image: cloudmeet-bundle\/postgres:amd64/);
+  assert.equal(result.images.length, 8);
+  assert.match(result.references.join('\n'), /cloudmeet-bundle\/postgres:amd64/);
+});
+
+test('maps source release tags to the expected CloudMeet images and validates digest platforms', () => {
+  assert.equal(serviceImageRepository('gateway'), 'ghcr.io/stevenzxs/cloudmeet-gateway');
+  assert.equal(imageForRelease({ repository: 'ghcr.io/stevenzxs/cloudmeet-api', tag: 'v0.0.6', digest: `sha256:${'d'.repeat(64)}` }).reference,
+    `ghcr.io/stevenzxs/cloudmeet-api:v0.0.6@sha256:${'d'.repeat(64)}`);
+  assert.equal(validateDigestPlatform({ digest: `sha256:${'d'.repeat(64)}`, platforms: ['linux/amd64', 'linux/arm64'], architecture: 'arm64' }), true);
+  assert.throws(() => validateDigestPlatform({ digest: `sha256:${'d'.repeat(64)}`, platforms: ['linux/amd64'], architecture: 'arm64' }), /platform/);
+});
+
+test('selects only the expected installable client artifact extension', () => {
+  const release={tag_name:'v1',assets:[{name:'cloudmeet-android.apk'},{name:'SHA256SUMS'}]};
+  assert.equal(selectClientAsset({release,client:'android'}).name,'cloudmeet-android.apk');
+  assert.throws(()=>selectClientAsset({release:{...release,assets:[...release.assets,{name:'other.apk'}]},client:'android'}),/ambiguous/i);
+  assert.throws(()=>selectClientAsset({release,client:'electron'}),/required.*asset/i);
+});
+
+test('generates exact image environment for online digests and offline local tags', () => {
+  const images=Object.fromEntries(['gateway','app-web','api','web','prosody','jicofo','jvb'].map(name=>[name,{repository:`ghcr.io/stevenzxs/cloudmeet-${name}`,tag:'test-tag',reference:`ghcr.io/stevenzxs/cloudmeet-${name}:test-tag@sha256:${'e'.repeat(64)}`,digest:`sha256:${'e'.repeat(64)}`}]))
+  const online=buildImageEnvironment({images,architecture:'amd64',mode:'online'});
+  assert.match(online,/IMAGE_GATEWAY=ghcr.io\/stevenzxs\/cloudmeet-gateway:test-tag@sha256:/);
+  assert.match(online,/IMAGE_API_POSTGRES=postgres:16\.13@sha256:/);
+  const offline=buildImageEnvironment({images,architecture:'arm64',mode:'offline'});
+  assert.match(offline,/IMAGE_PROSODY=cloudmeet-bundle\/prosody:arm64/);
+  assert.match(offline,/IMAGE_API_POSTGRES=cloudmeet-bundle\/postgres:arm64/);
+});
+
+test('generates bundle Compose with correct local config paths and PostgreSQL reference', () => {
+  const source=require('node:fs').readFileSync('config/docker-compose.yml','utf8');
+  const images=Object.fromEntries(['gateway','app-web','api','web','prosody','jicofo','jvb'].map(name=>[name,{repository:`ghcr.io/stevenzxs/cloudmeet-${name}`,tag:'test-tag',reference:`ghcr.io/stevenzxs/cloudmeet-${name}:test-tag@sha256:${'f'.repeat(64)}`,digest:`sha256:${'f'.repeat(64)}`}]))
+  const result=buildComposeBundle({compose:source,images,architecture:'arm64',mode:'offline'});
+  assert.match(result.compose,/cloudmeet-bundle\/gateway:arm64/);
+  assert.match(result.compose,/cloudmeet-bundle\/postgres:arm64/);
+  assert.match(result.compose,/\.\/Caddyfile:/);
+  assert.match(result.env,/IMAGE_GATEWAY=cloudmeet-bundle\/gateway:arm64/);
+  assert.equal(result.env.split('\n').filter(Boolean).length,8);
+  assert.match(result.env,/^IMAGE_API_POSTGRES=cloudmeet-bundle\/postgres:arm64$/m);
+  assert.equal(result.serviceReferences.length,7);
+  assert.ok(result.references.includes('cloudmeet-bundle/postgres:arm64'));
+  const env=Object.fromEntries(result.env.trim().split('\n').map(line=>line.split('=')));
+  for(const [service,key] of Object.entries({'gateway':'IMAGE_GATEWAY','app-web':'IMAGE_APP_WEB','api':'IMAGE_API','web':'IMAGE_WEB','prosody':'IMAGE_PROSODY','jicofo':'IMAGE_JICOFO','jvb':'IMAGE_JVB'})) {
+    assert.match(result.compose,new RegExp(`${service}:\\n\\s+image: ${env[key].replace(/[.*+?^${}()|[\\]\\\\]/g,'\\\\$&')}`));
+  }
+  assert.match(result.compose,/api-postgres:\n\s+image: cloudmeet-bundle\/postgres:arm64/);
+});
+
+test('gives mode-specific and correct local startup guidance', () => {
+  assert.match(buildBundleReadme({bundleVersion:'1.2.3',architecture:'amd64',mode:'offline'}),/docker load -i images/);
+  assert.match(buildBundleReadme({bundleVersion:'1.2.3',architecture:'amd64',mode:'online'}),/registries/);
+});
