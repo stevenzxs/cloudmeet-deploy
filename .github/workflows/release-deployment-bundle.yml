@@ -76,20 +76,23 @@ jobs:
         run: |
           node -e "require('./deploy/release-bundle.cjs').validateSelection({architecture: process.env.ARCHITECTURE, mode: process.env.MODE})"
           mkdir -p staging/config staging/images staging/clients/android staging/clients/electron
-      - name: Resolve formal service Releases and Prosody image version
+      - name: Resolve latest published service batch and Prosody image version
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p downloads/service
           release_repo=$(node -p "require('./deploy/release-bundle.cjs').DEPLOYMENT_REPOSITORY")
+          gh api "repos/$release_repo/releases?per_page=100" --paginate > staging/deployment-releases.json
+          batch=$(jq -cer '[.[] | select(.draft == false and .prerelease == false and .published_at != null) | select(any(.assets[]; .name == "images.json")) | select(all(["gateway","app-web","api","web","jicofo","jvb"][] as $service; any(.assets[]; .name == ($service + "-build-evidence.json"))))] | sort_by(.published_at) | last // error("no published deployment batch contains images.json and all required service evidence")' staging/deployment-releases.json)
+          batch_tag=$(jq -r '.tag_name' <<<"$batch")
+          gh release download "$batch_tag" --repo "$release_repo" --pattern images.json --output staging/batch-images.json
           for service in gateway app-web api web jicofo jvb; do
-            repo=$(node -p "require('./deploy/release-bundle.cjs').SOURCE_REPOSITORIES['$service']")
-            release=$(gh api "repos/$repo/releases?per_page=100" | jq -cer '[.[] | select(.draft == false and .prerelease == false and .published_at != null)] | sort_by(.published_at) | last // error("no formal release")')
-            batch=$(jq -r '.tag_name' <<<"$release")
-            batch=$(gh api "repos/$release_repo/releases?per_page=100" --paginate | jq -cer --arg source "$repo" --arg source_tag "$(jq -r '.tag_name' <<<"$release")" --arg service "$service" '[.[] | select(.draft == false and .prerelease == false) | select(any(.assets[]; .name == ($service + "-build-evidence.json"))) | select(.body != null and (.body | contains($source_tag) or contains($source)))] | sort_by(.published_at) | last // error("no published bundle mapping this source release")')
-            batch=$(jq -r '.tag_name' <<<"$batch")
-            jq --arg tag "$batch" '. + {deployment_tag:$tag}' <<<"$release" > "staging/${service}-release.json"
-            printf '%s\n' "$batch" > "staging/${service}-tag"
+            evidence_path="staging/${service}-build-evidence.json"
+            gh release download "$batch_tag" --repo "$release_repo" --pattern "${service}-build-evidence.json" --output "$evidence_path"
+            jq -e --arg service "$service" --arg batch "$batch_tag" '.service == $service and .batch == $batch and (.source_commit | test("^[a-f0-9]{40}$"))' "$evidence_path" >/dev/null
+            jq -e --arg service "$service" '.images[$service] | test("^ghcr\\.io/stevenzxs/cloudmeet-" + $service + "@sha256:[a-f0-9]{64}$")' staging/batch-images.json >/dev/null
+            jq -n --arg tag "$(jq -r '.version' "$evidence_path")" --arg url "$(jq -r --arg tag "$batch_tag" '.[] | select(.tag_name == $tag) | .html_url' staging/deployment-releases.json)" --arg batch "$batch_tag" --arg commit "$(jq -r '.source_commit' "$evidence_path")" --arg version "$(jq -r '.version' "$evidence_path")" '{tag:$tag,url:$url,deployment_tag:$batch,source_commit:$commit,version:$version}' > "staging/${service}-release.json"
+            printf '%s\n' "$batch_tag" > "staging/${service}-tag"
           done
           package=cloudmeet-prosody
           gh api "user/packages/container/$package/versions?per_page=100" > staging/prosody-versions.json
@@ -128,9 +131,7 @@ jobs:
             else:
               release = json.load(open(f'staging/{service}-release.json'))
               tag = release['deployment_tag']
-              evidence_path=f'staging/{service}-images.json'
-              subprocess.run(['gh','release','download',release['deployment_tag'],'--repo',os.environ['DEPLOYMENT_REPOSITORY'],'--pattern','images.json','--output',evidence_path],check=True)
-              mapping=json.load(open(evidence_path))['images']
+              mapping=json.load(open('staging/batch-images.json'))['images']
               reference=mapping[service].split('@',1)[1]
               tag='digest-pinned'
             digest = reference.split('@')[-1]

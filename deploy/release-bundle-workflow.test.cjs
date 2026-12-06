@@ -24,12 +24,16 @@ test('uses main for ledger allocation and publishes to the canonical repository'
   assert.match(workflow, /stevenzxs\/cloudmeet-deploy/);
 });
 
-test('resolves source-release images from canonical deployment release evidence', () => {
+test('resolves images from latest formal deployment batch evidence, not latest source Releases', () => {
   assert.match(workflow,/DEPLOYMENT_REPOSITORY/);
   assert.match(workflow,/images\.json/);
   assert.match(workflow,/--paginate/);
   assert.match(workflow,/deployment_tag/);
-  assert.doesNotMatch(workflow,/repo=\$\(node -p .*SOURCE_REPOSITORIES.*\)[\s\S]{0,160}release_tag/);
+  assert.match(workflow,/build-evidence\.json/);
+  assert.match(workflow,/source_commit/);
+  assert.match(workflow,/\.source_commit/);
+  assert.match(workflow,/\.batch == \$batch/);
+  assert.doesNotMatch(workflow,/no published bundle mapping this source release/);
 });
 
 test('validates generated archive size only after creating the archive', () => {
