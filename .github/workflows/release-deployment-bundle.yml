@@ -83,7 +83,7 @@ jobs:
           mkdir -p downloads/service
           release_repo=$(node -p "require('./deploy/release-bundle.cjs').DEPLOYMENT_REPOSITORY")
           gh api "repos/$release_repo/releases?per_page=100" --paginate > staging/deployment-releases.json
-          batch=$(jq -cer '[.[] | select(.draft == false and .prerelease == false and .published_at != null) | select(any(.assets[]; .name == "images.json")) | select(all(["gateway","app-web","api","web","jicofo","jvb"][] as $service; any(.assets[]; .name == ($service + "-build-evidence.json"))))] | sort_by(.published_at) | last // error("no published deployment batch contains images.json and all required service evidence")' staging/deployment-releases.json)
+          batch=$(jq -cer '[.[] | select(.draft == false and .prerelease == false and .published_at != null) | select(any(.assets[]; .name == "images.json")) | select((["gateway","app-web","api","web","jicofo","jvb"] - [.assets[].name | select(endswith("-build-evidence.json")) | sub("-build-evidence\\.json$"; "")]) | length == 0)] | sort_by(.published_at) | last // error("no published deployment batch contains images.json and all required service evidence")' staging/deployment-releases.json)
           batch_tag=$(jq -r '.tag_name' <<<"$batch")
           gh release download "$batch_tag" --repo "$release_repo" --pattern images.json --output staging/batch-images.json
           for service in gateway app-web api web jicofo jvb; do
