@@ -1,5 +1,8 @@
 {
   "schemaVersion": 1,
-  "version": "0.0.0",
-  "lastAllocation": null
+  "version": "0.0.1",
+  "lastAllocation": {
+    "runId": "47657584708-1",
+    "allocatedAt": "2026-12-06T13:53:36.481Z"
+  }
 }
