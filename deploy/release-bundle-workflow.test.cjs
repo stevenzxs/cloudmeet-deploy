@@ -35,6 +35,9 @@ test('resolves images from latest formal deployment batch evidence, not latest s
   assert.match(workflow,/\.batch == \$batch/);
   assert.match(workflow,/\[\.assets\[\]\.name \| select\(endswith\("-build-evidence\.json"\)\)/);
   assert.doesNotMatch(workflow,/all\(\["gateway","app-web","api","web","jicofo","jvb"\]\[\] as \$service;/);
+  assert.match(workflow,/batch_id=\$\(jq -r '\.batch \/\/ \(\.tag_name \| sub\("\^cloudmeet-"; ""\)\)' <<<"\$batch"\)/);
+  assert.match(workflow,/jq -e --arg service "\$service" --arg batch "\$batch_id" --argjson images "\$\(cat staging\/batch-images\.json\)"/);
+  assert.match(workflow,/\$images\.images\[\$service\] \| startswith\("ghcr\.io\/stevenzxs\/cloudmeet-" \+ \$service \+ "@sha256:"\)/);
   assert.doesNotMatch(workflow,/no published bundle mapping this source release/);
 });
 

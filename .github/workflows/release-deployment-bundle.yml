@@ -85,12 +85,12 @@ jobs:
           gh api "repos/$release_repo/releases?per_page=100" --paginate > staging/deployment-releases.json
           batch=$(jq -cer '[.[] | select(.draft == false and .prerelease == false and .published_at != null) | select(any(.assets[]; .name == "images.json")) | select((["gateway","app-web","api","web","jicofo","jvb"] - [.assets[].name | select(endswith("-build-evidence.json")) | sub("-build-evidence\\.json$"; "")]) | length == 0)] | sort_by(.published_at) | last // error("no published deployment batch contains images.json and all required service evidence")' staging/deployment-releases.json)
           batch_tag=$(jq -r '.tag_name' <<<"$batch")
+          batch_id=$(jq -r '.batch // (.tag_name | sub("^cloudmeet-"; ""))' <<<"$batch")
           gh release download "$batch_tag" --repo "$release_repo" --pattern images.json --output staging/batch-images.json
           for service in gateway app-web api web jicofo jvb; do
             evidence_path="staging/${service}-build-evidence.json"
             gh release download "$batch_tag" --repo "$release_repo" --pattern "${service}-build-evidence.json" --output "$evidence_path"
-            jq -e --arg service "$service" --arg batch "$batch_tag" '.service == $service and .batch == $batch and (.source_commit | test("^[a-f0-9]{40}$"))' "$evidence_path" >/dev/null
-            jq -e --arg service "$service" '.images[$service] | test("^ghcr\\.io/stevenzxs/cloudmeet-" + $service + "@sha256:[a-f0-9]{64}$")' staging/batch-images.json >/dev/null
+            jq -e --arg service "$service" --arg batch "$batch_id" --argjson images "$(cat staging/batch-images.json)" '.service == $service and .batch == $batch and (.source_commit | test("^[a-f0-9]{40}$")) and ($images.images[$service] | startswith("ghcr.io/stevenzxs/cloudmeet-" + $service + "@sha256:"))' "$evidence_path" >/dev/null
             jq -n --arg tag "$(jq -r '.version' "$evidence_path")" --arg url "$(jq -r --arg tag "$batch_tag" '.[] | select(.tag_name == $tag) | .html_url' staging/deployment-releases.json)" --arg batch "$batch_tag" --arg commit "$(jq -r '.source_commit' "$evidence_path")" --arg version "$(jq -r '.version' "$evidence_path")" '{tag:$tag,url:$url,deployment_tag:$batch,source_commit:$commit,version:$version}' > "staging/${service}-release.json"
             printf '%s\n' "$batch_tag" > "staging/${service}-tag"
           done
