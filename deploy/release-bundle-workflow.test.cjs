@@ -33,6 +33,8 @@ test('resolves images from latest formal deployment batch evidence, not latest s
   assert.match(workflow,/source_commit/);
   assert.match(workflow,/\.source_commit/);
   assert.match(workflow,/\.batch == \$batch/);
+  assert.match(workflow,/\[\.assets\[\]\.name \| select\(endswith\("-build-evidence\.json"\)\)/);
+  assert.doesNotMatch(workflow,/all\(\["gateway","app-web","api","web","jicofo","jvb"\]\[\] as \$service;/);
   assert.doesNotMatch(workflow,/no published bundle mapping this source release/);
 });
 
