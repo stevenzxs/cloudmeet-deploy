@@ -1,0 +1,32 @@
+meet.stevenzxs.cn {
+	# Chrome 158+ blocks unload listeners by default; jitsi uses them for final
+	# presence/stats beacons. Allow same-origin unload to restore behavior and
+	# silence the console violation.
+	header Permissions-Policy "unload=self"
+	@internal path /internal /internal/* /mapi/internal /mapi/internal/*
+	handle @internal {
+		respond "Not Found" 404
+	}
+	@business path /cm /cm/* /mapi /mapi/* /healthz
+	handle @business {
+		reverse_proxy cloudmeet-app-web:80
+	}
+	handle {
+		reverse_proxy cloudmeet-web:8000
+	}
+}
+
+https://cloudmeet-gateway:9443 {
+	tls internal
+	@allowed {
+		method POST
+		path /internal/host-role/v1/check /internal/host-role/v1/rotate /internal/host-role/v1/complete /internal/host-role/v1/status /internal/host-role/v1/rebind /internal/host-role/v1/claim /internal/host-role/v1/reclaim
+	}
+	handle @allowed {
+		rewrite * /mapi{uri}
+		reverse_proxy cloudmeet-api:9000
+	}
+	handle {
+		respond "Not Found" 404
+	}
+}
