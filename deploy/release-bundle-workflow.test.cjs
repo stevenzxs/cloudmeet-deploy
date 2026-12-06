@@ -45,3 +45,11 @@ test('validates generated archive size only after creating the archive', () => {
   assert.ok(workflow.indexOf('tar -czf') < workflow.indexOf('size=$(stat -c'));
   assert.match(workflow,/test "\$size" -lt 2147483648/);
 });
+
+test('checks both OCI and Docker manifest/index media types for image platforms', () => {
+  assert.match(workflow,/image\.index\.v1\+json/);
+  assert.match(workflow,/manifest\.list\.v2\+json/);
+  assert.match(workflow,/image\.manifest\.v1\+json/);
+  assert.match(workflow,/manifest\.v2\+json/);
+  assert.match(workflow,/docker','manifest','inspect','--verbose'/);
+});

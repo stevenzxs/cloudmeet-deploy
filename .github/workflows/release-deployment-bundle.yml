@@ -136,14 +136,17 @@ jobs:
               tag='digest-pinned'
             digest = reference.split('@')[-1]
             immutable = f'{image}@{digest}'
-            inspection = subprocess.check_output(['docker','buildx','imagetools','inspect',immutable,'--raw'], text=True)
-            manifest = json.loads(inspection)
-            platforms = {f"{p.get('platform',{}).get('os')}/{p.get('platform',{}).get('architecture')}" for p in manifest.get('manifests', [])}
-            arch = os.environ['ARCHITECTURE']
-            if manifest.get('mediaType','').endswith('image.manifest.v1+json'):
+            inspection = json.loads(subprocess.check_output(['docker','buildx','imagetools','inspect',immutable,'--raw'], text=True))
+            media_type = inspection.get('mediaType','')
+            if media_type.endswith('image.index.v1+json') or media_type.endswith('manifest.list.v2+json'):
+              platforms = {f"{p.get('platform',{}).get('os')}/{p.get('platform',{}).get('architecture')}" for p in inspection.get('manifests', [])}
+            elif media_type.endswith('image.manifest.v1+json') or media_type.endswith('manifest.v2+json'):
               config = json.loads(subprocess.check_output(['docker','manifest','inspect','--verbose',immutable], text=True))
               platform = config.get('Descriptor',{}).get('platform',{})
-              platforms.add(f"{platform.get('os')}/{platform.get('architecture')}")
+              platforms = {f"{platform.get('os')}/{platform.get('architecture')}"}
+            else:
+              raise SystemExit(f'{service} {digest} has unsupported manifest media type: {media_type}')
+            arch = os.environ['ARCHITECTURE']
             if f'linux/{arch}' not in platforms:
               raise SystemExit(f'{service} {digest} has no linux/{arch} image manifest')
             result[service] = {'repository': image, 'tag': tag, 'digest': digest, 'reference': f'{image}@{digest}', 'sourceReference': reference}
