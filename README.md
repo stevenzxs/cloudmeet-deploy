@@ -99,7 +99,7 @@ APK SHA256 `e1d8c6882a885fffae0babb3ff2c804a00bceeac1ad855e6e056f0627c5f043f`。
 
 | 文件 | 用途 |
 |---|---|
-| `config/docker-compose.yml` | 八服务+postgres 单文件模板，全部自建镜像（`${IMAGE_*}` digest 引用）；回拷自 `skills/server-build-deploy/templates/compose.yaml`，已替换旧两层模板（jitsi-base.yaml 已删除，不再引用上游 `ghcr.io/jitsi/*` 镜像） |
+| `config/docker-compose.yml` | 七服务+postgres 单文件模板，全部自建镜像（`${IMAGE_*}` digest 引用）；回拷自 `skills/server-build-deploy/templates/compose.yaml`，已替换旧两层模板（jitsi-base.yaml 已删除，不再引用上游 `ghcr.io/jitsi/*` 镜像） |
 | `config/.env.example` | 上述模板的环境变量样例：`IMAGE_*` 填发布产物 `images.json` 中同批次 digest，秘密目标机生成 |
 | `config/Caddyfile.private-ca` / `config/Caddyfile.public-acme` | 两种批准 TLS 模式的 Caddyfile 模板，按本批模式选用 |
 | `config/jitsi.env` | Jitsi 非秘密配置、资源参数和私有管理端口 |
