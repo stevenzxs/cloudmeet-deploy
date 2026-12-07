@@ -147,8 +147,32 @@ test('renders current layout Compose and Caddy templates for the selected deploy
   assert.match(online.env,/^IMAGE_API_POSTGRES=postgres:16\.13@sha256:/m);
 });
 
+test('internal CA bootstrap starts gateway first and fails closed before full startup', () => {
+  const script=require('node:fs').readFileSync('deploy/bootstrap-internal-ca.sh','utf8');
+  const gatewayStart=script.indexOf('up -d cloudmeet-gateway');
+  const rootSource=script.indexOf('exec -T cloudmeet-gateway cat "$CONTAINER_ROOT"');
+  const pemValidation=script.indexOf('openssl x509 -noout',rootSource);
+  const fullStart=script.indexOf('"${compose[@]}" up -d\n');
+  assert.ok(gatewayStart>=0 && rootSource>gatewayStart && pemValidation>rootSource && fullStart>pemValidation);
+  assert.match(script,/timeout|deadline|attempt/i);
+  assert.match(script,/\[\[ -e "\$DEST" \|\| -L "\$DEST" \]\]/);
+  assert.match(script,/--project-name "\$PROJECT"/);
+  assert.match(script,/cloudmeet-gateway cat "\$CONTAINER_ROOT"/);
+  assert.doesNotMatch(script,/docker compose[^\n]*down|volume rm|prune/);
+});
+
+test('bundle installation documentation directs first installs through the CA bootstrap', () => {
+  const install=require('node:fs').readFileSync('deploy/BUNDLE-INSTALL.md','utf8');
+  assert.match(install,/bootstrap-internal-ca\.sh/);
+  assert.match(install,/public root|root certificate/i);
+  assert.match(install,/private key.*(remain|stay)|private key.*volume/i);
+  assert.match(install,/bundled `Caddyfile`/);
+  assert.doesNotMatch(install,/Caddyfile\.public-acme|Caddyfile\.private-ca|config\/Caddyfile/);
+});
+
 
 test('gives mode-specific and correct local startup guidance', () => {
   assert.match(buildBundleReadme({bundleVersion:'1.2.3',architecture:'amd64',mode:'offline'}),/docker load -i images/);
   assert.match(buildBundleReadme({bundleVersion:'1.2.3',architecture:'amd64',mode:'online'}),/registries/);
+  assert.match(buildBundleReadme({bundleVersion:'1.2.3',architecture:'amd64',mode:'online'}),/bootstrap-internal-ca\.sh/);
 });

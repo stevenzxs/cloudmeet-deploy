@@ -102,7 +102,7 @@ function buildBundleReadme({ bundleVersion, architecture, mode }) {
   const modeSteps = mode === 'offline'
     ? 'Load every archive with `docker load -i images/<name>.tar` before starting Compose. All Compose images, including PostgreSQL, are included.'
     : 'Ensure the target host can access the digest-pinned GHCR images and the pinned PostgreSQL image from their registries.';
-  return `# CloudMeet deployment bundle ${bundleVersion}\n\nArchitecture: ${architecture}\nMode: ${mode}\n\n1. Verify files with \`sha256sum -c SHA256SUMS\`.\n2. Copy \`default.env.example\` to \`.env\` and create unique secrets locally.\n3. ${modeSteps}\n4. Review \`INSTALL.md\` and run \`docker compose --env-file .env -f compose.yaml config\`.\n\nThis bundle assembles existing releases and does not deploy automatically.\n`;
+  return `# CloudMeet deployment bundle ${bundleVersion}\n\nArchitecture: ${architecture}\nMode: ${mode}\n\n1. Verify files with \`sha256sum -c SHA256SUMS\`.\n2. Copy \`default.env.example\` to \`.env\` and create unique secrets locally.\n3. ${modeSteps}\n4. Review \`INSTALL.md\`, validate configuration with \`docker compose --env-file .env -f compose.yaml config\`, then run \`./bootstrap-internal-ca.sh\` for a first install.\n\nThis bundle assembles existing releases and does not deploy automatically.\n`;
 }
 
 function validateDigestPlatform({ digest, platforms, architecture }) {

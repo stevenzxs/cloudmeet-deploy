@@ -211,6 +211,8 @@ jobs:
         run: |
           set -euo pipefail
           cp deploy/Caddyfile staging/Caddyfile
+          cp deploy/bootstrap-internal-ca.sh staging/bootstrap-internal-ca.sh
+          chmod +x staging/bootstrap-internal-ca.sh
           cp deploy/bundle.env.example staging/default.env.example
           cp deploy/BUNDLE-INSTALL.md staging/INSTALL.md
           ARCHITECTURE="$ARCHITECTURE" MODE="$MODE" BUNDLE_VERSION="$BUNDLE_VERSION" node - <<'JS'
