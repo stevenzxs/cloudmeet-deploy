@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 
 const workflow = fs.readFileSync(path.join(__dirname, '../.github/workflows/release-deployment-bundle.yml'), 'utf8');
 
@@ -53,6 +54,20 @@ test('resolves each service and client from its own latest formal release', () =
   assert.match(workflow,/Downloaded \$\{client\} asset does not match release metadata/);
   assert.match(workflow,/assets=\[a for a in release\.get\('assets',\[\]\) if a\.get\('name',''\)\.lower\(\)\.endswith\(extension\)\]/);
   assert.doesNotMatch(workflow,/batch-images\.json|deployment_tag|build-evidence\.json|DEPLOYMENT_REPOSITORY/);
+});
+
+test('keeps embedded Python workflow scripts syntactically valid', () => {
+  const parsed = spawnSync('python', ['-c', [
+    'import sys, yaml',
+    'workflow = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))',
+    'for step in workflow["jobs"]["assemble"]["steps"]:',
+    '    run = step.get("run", "")',
+    '    marker = "python3 - <<\'PY\'\\n"',
+    '    if marker in run:',
+    '        source = run.split(marker, 1)[1].split("\\nPY", 1)[0]',
+    '        compile(source, step.get("name", "workflow-step"), "exec")',
+  ].join('\n'), path.join(__dirname, '../.github/workflows/release-deployment-bundle.yml')], { encoding: 'utf8' });
+  assert.equal(parsed.status, 0, parsed.stderr || parsed.stdout);
 });
 
 test('documents independent latest selection and displayed digest timestamps', () => {

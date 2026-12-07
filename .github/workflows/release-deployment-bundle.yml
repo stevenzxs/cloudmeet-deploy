@@ -123,7 +123,7 @@ jobs:
           inventory={}; images={}
           for service in services:
               image=f'ghcr.io/stevenzxs/cloudmeet-{service}'
-          if service == 'prosody':
+              if service == 'prosody':
                   pages=gh_json(['--paginate','--slurp','user/packages/container/cloudmeet-prosody/versions?per_page=100'])
                   versions=[version for page in pages for version in page]
                   candidates=[{'tag':tag,'digest':v.get('name'),'created_at':v.get('created_at')} for v in versions for tag in (v.get('metadata',{}).get('container',{}).get('tags',[])) if re.fullmatch(r'\d+\.\d+\.\d+',tag)]
