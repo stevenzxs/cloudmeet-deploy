@@ -36,6 +36,10 @@ test('requires and validates deployment origin and media IP before allocating a 
   assert.match(workflow,/renderCaddyfile/);
 });
 
+test('keeps the validation step as a valid YAML block scalar', () => {
+  assert.match(workflow,/run:\s*>-\s*\n\s+node -e "require\('\.\/deploy\/release-bundle\.cjs'\)\.validateDeploymentConfig\(/);
+});
+
 test('resolves images from latest formal deployment batch evidence, not latest source Releases', () => {
   assert.match(workflow,/DEPLOYMENT_REPOSITORY/);
   assert.match(workflow,/images\.json/);

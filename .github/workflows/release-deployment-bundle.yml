@@ -41,7 +41,8 @@ jobs:
         env:
           PUBLIC_URL: ${{ inputs.public_url }}
           MEDIA_HOST: ${{ inputs.media_host }}
-        run: node -e "require('./deploy/release-bundle.cjs').validateDeploymentConfig({publicUrl: process.env.PUBLIC_URL, mediaHost: process.env.MEDIA_HOST})"
+        run: >-
+          node -e "require('./deploy/release-bundle.cjs').validateDeploymentConfig({publicUrl: process.env.PUBLIC_URL, mediaHost: process.env.MEDIA_HOST})"
 
   allocate:
     needs: validate-config
