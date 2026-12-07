@@ -18,6 +18,22 @@ Before preparing or dispatching a bundle, obtain any missing values:
 
 Do not guess these values. Validate URL and IPv4 before editing, staging, or dispatching. The workflow validates them before bundle-version allocation. TLS mode is not a workflow input in the current cleaned-layout release path; do not promise private-CA support based on deleted files. If the surviving bundle assets do not satisfy the requested TLS contract, stop and explain the missing material.
 
+### 完整构建发布提示词
+
+用户要开始完整构建并发布 deployment bundle 时，可请其按以下格式一次提供全部信息。示例里的 URL、TLS 模式和架构是示例值；必须替换为本次目标的真实值。`caddy-public-acme` 是期望的 TLS 约定，不是 workflow 输入；当前 workflow 只接收 `public_url`、`media_host`、`architecture`、`mode`。媒体 IPv4 和 `online`/`offline` 模式不可从域名或 TLS 模式推断。只有提示词明确写出发布授权后才触发发布；部署授权需另行确认。
+
+```text
+请构建并发布 CloudMeet deployment bundle：
+- 公开 HTTPS origin： https://meet.stevenzxs.cn
+- TLS 模式： caddy-public-acme
+- 架构： amd64
+- `media_host`（媒体服务器公网 IPv4）： <必填>
+- `mode`（bundle 模式）： <online 或 offline，必填>
+- 授权：我确认按以上参数构建并发布 deployment bundle（是/否）
+```
+
+收到后仍须验证 HTTPS origin、媒体 IPv4、架构和模式；TLS 约定必须与当前实际 bundle 文件相符。未填齐或未明确授权时，只询问缺项，不得 dispatch。
+
 Runtime secrets are generated on the target host. Never ask for them in chat, put them into tracked files, include them in artifacts, command arguments, or logs.
 
 ## Prepare and validate

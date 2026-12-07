@@ -10,5 +10,7 @@ test('documents current-layout build inputs, safe rendering, and publication/dep
   assert.match(skill,/\bpublic_url\b[\s\S]*\bmedia_host\b[\s\S]*\barchitecture\b[\s\S]*\bmode\b/i);
   assert.match(skill,/Publishing a bundle is not deployment/i);
   assert.match(skill,/Do not dispatch[\s\S]*explicitly authorizes? (?:the )?release/i);
+  assert.match(skill,/完整构建发布提示词[\s\S]*https:\/\/meet\.stevenzxs\.cn[\s\S]*caddy-public-acme[\s\S]*amd64[\s\S]*media_host[\s\S]*mode[\s\S]*授权/i);
+  assert.match(skill,/caddy-public-acme[^\n]*不是 workflow 输入/i);
   assert.doesNotMatch(skill,/config\/docker-compose\.yml|config\/Caddyfile\./);
 });
