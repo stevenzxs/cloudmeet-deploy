@@ -5,6 +5,9 @@ const path = require('node:path');
 const {
   validateSelection,
   selectFormalRelease,
+  imageReferenceFromRelease,
+  serviceReleaseIdentity,
+  selectLatestGhcrVersion,
   selectRequiredAssets,
   buildManifest,
   validateBundleLayout,
@@ -65,6 +68,38 @@ test('selects latest formal release and rejects absence of one', () => {
   assert.throws(() => selectFormalRelease(releases.slice(0, 1)), /formal release/);
 });
 
+test('extracts only the selected service immutable reference from its own release', () => {
+  const release = { tag_name: 'v0.0.3', html_url: 'https://example/release', published_at: '2026-12-06T10:35:10Z', body: 'Image: ghcr.io/stevenzxs/cloudmeet-app-web@sha256:' + 'a'.repeat(64) };
+  assert.deepEqual(imageReferenceFromRelease({ service: 'app-web', release }), {
+    repository: 'ghcr.io/stevenzxs/cloudmeet-app-web', tag: 'v0.0.3', digest: `sha256:${'a'.repeat(64)}`,
+    reference: `ghcr.io/stevenzxs/cloudmeet-app-web@sha256:${'a'.repeat(64)}`,
+  });
+  assert.throws(() => imageReferenceFromRelease({ service: 'app-web', release: { ...release, body: 'no image reference' } }), /exactly one immutable image reference/);
+  assert.throws(() => imageReferenceFromRelease({ service: 'app-web', release: { ...release, body: `ghcr.io/stevenzxs/cloudmeet-api@sha256:${'b'.repeat(64)}` } }), /expected repository/);
+  assert.throws(() => imageReferenceFromRelease({ service: 'app-web', release: { ...release, body: `ghcr.io/stevenzxs/cloudmeet-app-web@sha256:${'c'.repeat(64)} ghcr.io/stevenzxs/cloudmeet-app-web@sha256:${'d'.repeat(64)}` } }), /exactly one immutable image reference/);
+  assert.throws(() => serviceReleaseIdentity({ service: 'app-web', release: { ...release, published_at: '' } }), /metadata is incomplete/);
+});
+
+test('records release URL and publication time with an independently selected service digest', () => {
+  const release = { tag_name: 'v0.0.3', html_url: 'https://example/release', published_at: '2026-12-06T10:35:10Z', body: `ghcr.io/stevenzxs/cloudmeet-app-web@sha256:${'a'.repeat(64)}` };
+  assert.deepEqual(serviceReleaseIdentity({ service: 'app-web', release }), {
+    component: 'app-web', repository: 'ghcr.io/stevenzxs/cloudmeet-app-web', tag: 'v0.0.3',
+    published_at: release.published_at, url: release.html_url, digest: `sha256:${'a'.repeat(64)}`,
+    reference: `ghcr.io/stevenzxs/cloudmeet-app-web@sha256:${'a'.repeat(64)}`,
+  });
+});
+
+test('selects newest stable numeric GHCR tag by package creation time', () => {
+  const versions = [
+    { name: `sha256:${'a'.repeat(64)}`, created_at: '2026-12-01T00:00:00Z', metadata: { container: { tags: ['1.2.0', 'latest'] } } },
+    { name: `sha256:${'b'.repeat(64)}`, created_at: '2026-12-06T00:00:00Z', metadata: { container: { tags: ['1.3.0-rc.1', 'edge'] } } },
+    { name: `sha256:${'c'.repeat(64)}`, created_at: '2026-12-05T00:00:00Z', metadata: { container: { tags: ['1.2.1'] } } },
+  ];
+  assert.deepEqual(selectLatestGhcrVersion(versions), { tag: '1.2.1', digest: `sha256:${'c'.repeat(64)}`, created_at: '2026-12-05T00:00:00Z' });
+  assert.throws(() => selectLatestGhcrVersion(versions.slice(1, 2)), /stable numeric GHCR version/);
+  assert.throws(() => selectLatestGhcrVersion([{ name: `sha256:${'d'.repeat(64)}`, created_at: 'not-a-date', metadata: { container: { tags: ['1.4.0'] } } }]), /stable numeric GHCR version/);
+});
+
 test('requires exactly one matching release asset', () => {
   const release = { tag_name: 'v1', html_url: 'https://github.com/example/repo/releases/tag/v1', assets: [{ name: 'app.tar.gz', browser_download_url: 'https://example/app.tar.gz' }] };
   assert.equal(selectRequiredAssets({ repository: 'example/repo', release, assetContract: /^app\.tar\.gz$/ }).length, 1);
@@ -83,6 +118,18 @@ test('records independently selected source versions and Prosody image identity'
   assert.equal(manifest.releases.electron.tag, 'r9');
   assert.deepEqual(manifest.prosody, { tag: 'stable-11248.2', digest: `sha256:${'a'.repeat(64)}` });
   assert.equal(manifest.architecture, 'arm64');
+});
+
+test('preserves independent component release provenance in the bundle manifest', () => {
+  const components = {
+    'app-web': { component: 'app-web', repository: 'ghcr.io/stevenzxs/cloudmeet-app-web', tag: 'v0.0.3', published_at: '2026-12-06T10:35:10Z', url: 'https://example/app-web', digest: `sha256:${'a'.repeat(64)}`, reference: `ghcr.io/stevenzxs/cloudmeet-app-web@sha256:${'a'.repeat(64)}` },
+    android: { component: 'android', repository: 'stevenzxs/jm', tag: 'android-v1.0.5', published_at: '2026-12-04T02:27:52Z', url: 'https://example/android', asset: 'cloudmeet-android.apk' },
+  };
+  const manifest = buildManifest({ architecture: 'amd64', mode: 'online', bundleVersion: '0.2.0', releases: { 'app-web': { tag: 'v0.0.3' } }, prosody: { tag: '1.2.1', digest: `sha256:${'b'.repeat(64)}` }, components });
+  assert.equal(manifest.components['app-web'].reference, components['app-web'].reference);
+  assert.equal(manifest.components['app-web'].published_at, components['app-web'].published_at);
+  assert.equal(manifest.components.android.asset, 'cloudmeet-android.apk');
+  assert.equal(JSON.stringify(manifest).includes('secret'), false);
 });
 
 test('requires seven service references and client payloads in both modes', () => {

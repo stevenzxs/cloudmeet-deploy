@@ -88,7 +88,6 @@ jobs:
       MEDIA_HOST: ${{ inputs.media_host }}
       BUNDLE_VERSION: ${{ needs.allocate.outputs.version }}
       GH_TOKEN: ${{ github.token }}
-      DEPLOYMENT_REPOSITORY: stevenzxs/cloudmeet-deploy
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -101,65 +100,73 @@ jobs:
         run: |
           node -e "require('./deploy/release-bundle.cjs').validateSelection({architecture: process.env.ARCHITECTURE, mode: process.env.MODE})"
           mkdir -p staging/config staging/images staging/clients/android staging/clients/electron
-      - name: Resolve latest published service batch and Prosody image version
+      - name: Log in to GHCR for private service images
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Resolve latest independent releases and download clients
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p downloads/service
-          release_repo=$(node -p "require('./deploy/release-bundle.cjs').DEPLOYMENT_REPOSITORY")
-          gh api "repos/$release_repo/releases?per_page=100" --paginate > staging/deployment-releases.json
-          batch=$(jq -cer '[.[] | select(.draft == false and .prerelease == false and .published_at != null) | select(any(.assets[]; .name == "images.json")) | select((["gateway","app-web","api","web","jicofo","jvb"] - [.assets[].name | select(endswith("-build-evidence.json")) | sub("-build-evidence\\.json$"; "")]) | length == 0)] | sort_by(.published_at) | last // error("no published deployment batch contains images.json and all required service evidence")' staging/deployment-releases.json)
-          batch_tag=$(jq -r '.tag_name' <<<"$batch")
-          batch_id=$(jq -r '.batch // (.tag_name | sub("^cloudmeet-"; ""))' <<<"$batch")
-          gh release download "$batch_tag" --repo "$release_repo" --pattern images.json --output staging/batch-images.json
-          for service in gateway app-web api web jicofo jvb; do
-            evidence_path="staging/${service}-build-evidence.json"
-            gh release download "$batch_tag" --repo "$release_repo" --pattern "${service}-build-evidence.json" --output "$evidence_path"
-            jq -e --arg service "$service" --arg batch "$batch_id" --argjson images "$(cat staging/batch-images.json)" '.service == $service and .batch == $batch and (.source_commit | test("^[a-f0-9]{40}$")) and ($images.images[$service] | startswith("ghcr.io/stevenzxs/cloudmeet-" + $service + "@sha256:"))' "$evidence_path" >/dev/null
-            jq -n --arg tag "$(jq -r '.version' "$evidence_path")" --arg url "$(jq -r --arg tag "$batch_tag" '.[] | select(.tag_name == $tag) | .html_url' staging/deployment-releases.json)" --arg batch "$batch_tag" --arg commit "$(jq -r '.source_commit' "$evidence_path")" --arg version "$(jq -r '.version' "$evidence_path")" '{tag:$tag,url:$url,deployment_tag:$batch,source_commit:$commit,version:$version}' > "staging/${service}-release.json"
-            printf '%s\n' "$batch_tag" > "staging/${service}-tag"
-          done
-          package=cloudmeet-prosody
-          gh api "user/packages/container/$package/versions?per_page=100" > staging/prosody-versions.json
-          version=$(node -e "const v=require('./staging/prosody-versions.json').flatMap(x=>(x.metadata?.container?.tags||[]).filter(t=>/^\\d+\\.\\d+\\.\\d+$/.test(t)).map(tag=>({tag,digest:x.name,created_at:x.created_at}))).sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at)); if(!v.length)process.exit(2);process.stdout.write(JSON.stringify(v[0]))")
-          tag=$(jq -r '.tag' <<<"$version")
-          digest=$(jq -r '.digest' <<<"$version")
-          printf '%s\n' "$tag" > staging/prosody-tag
-          docker buildx imagetools inspect "ghcr.io/stevenzxs/$package:$tag" >/dev/null
-          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          printf '%s\n' "ghcr.io/stevenzxs/$package:$tag@$digest" > staging/prosody-image
-      - name: Resolve and download client Releases
-        shell: bash
-        run: |
-          set -euo pipefail
-          for client in android electron; do
-            repo=$(node -p "require('./deploy/release-bundle.cjs').SOURCE_REPOSITORIES['$client']")
-            release=$(gh api "repos/$repo/releases?per_page=100" | jq -cer '[.[] | select(.draft == false and .prerelease == false and .published_at != null)] | sort_by(.published_at) | last // error("no formal release")')
-            tag=$(jq -r '.tag_name' <<<"$release")
-            asset=$(node -e "const r=JSON.parse(process.argv[1]);console.log(require('./deploy/release-bundle.cjs').selectClientAsset({release:r,client:process.argv[2]}).name)" "$release" "$client")
-            mkdir -p "staging/clients/$client"
-            gh release download "$tag" --repo "$repo" --pattern "$asset" --dir "staging/clients/$client"
-            printf '%s\n' "$release" > "staging/${client}-release.json"
-          done
+          python3 - <<'PY'
+          import json, os, re, subprocess
+          services = ['gateway','app-web','api','web','prosody','jicofo','jvb']
+          clients = {'android': ('android', '.apk'), 'electron': ('electron', '.msi')}
+          def gh_json(args): return json.loads(subprocess.check_output(['gh','api',*args], text=True))
+          repositories=json.loads(subprocess.check_output(['node','-e',"process.stdout.write(JSON.stringify(require('./deploy/release-bundle.cjs').SOURCE_REPOSITORIES))"],text=True))
+          expected_services=json.loads(subprocess.check_output(['node','-e',"process.stdout.write(JSON.stringify(require('./deploy/release-bundle.cjs').SERVICES))"],text=True))
+          if services != expected_services: raise SystemExit('Workflow image services do not match the release-bundle service contract')
+          def latest_release(repo):
+              pages=gh_json(['--paginate','--slurp',f'repos/{repo}/releases?per_page=100'])
+              releases=[release for page in pages for release in page]
+              formal=[r for r in releases if not r.get('draft') and not r.get('prerelease') and r.get('published_at')]
+              if not formal: raise SystemExit(f'No formal release for {repo}')
+              return max(formal,key=lambda r:r['published_at'])
+          inventory={}; images={}
+          for service in services:
+              image=f'ghcr.io/stevenzxs/cloudmeet-{service}'
+          if service == 'prosody':
+                  pages=gh_json(['--paginate','--slurp','user/packages/container/cloudmeet-prosody/versions?per_page=100'])
+                  versions=[version for page in pages for version in page]
+                  candidates=[{'tag':tag,'digest':v.get('name'),'created_at':v.get('created_at')} for v in versions for tag in (v.get('metadata',{}).get('container',{}).get('tags',[])) if re.fullmatch(r'\d+\.\d+\.\d+',tag)]
+                  candidates=[v for v in candidates if re.fullmatch(r'sha256:[a-f0-9]{64}',v.get('digest') or '') and v.get('created_at')]
+                  if not candidates: raise SystemExit('No stable numeric GHCR version for Prosody')
+                  selected=max(candidates,key=lambda v:v['created_at'])
+                  record={'component':service,'repository':image,'tag':selected['tag'],'published_at':selected['created_at'],'url':f'https://ghcr.io/{image}:{selected["tag"]}','digest':selected['digest'],'reference':f'{image}@{selected["digest"]}'}
+              else:
+                  release=latest_release(repositories[service])
+                  matches=set(re.findall(r'ghcr\.io/stevenzxs/cloudmeet-[\w-]+@sha256:[a-f0-9]{64}',release.get('body') or ''))
+                  reference=next(iter(matches)) if len(matches)==1 else ''
+                  if not reference.startswith(image+'@') or len(matches)!=1: raise SystemExit(f'{service} {release["tag_name"]} must publish exactly one immutable image reference for {image}')
+                  digest=reference.rsplit('@',1)[1]
+                  record={'component':service,'repository':image,'tag':release['tag_name'],'published_at':release['published_at'],'url':release['html_url'],'digest':digest,'reference':reference}
+              images[service]={'repository':image,'tag':record['tag'],'digest':record['digest'],'reference':record['reference'],'published_at':record['published_at'],'url':record['url']}
+              inventory[service]=record
+          for client,(key,extension) in clients.items():
+              release=latest_release(repositories[client])
+              assets=[a for a in release.get('assets',[]) if a.get('name','').lower().endswith(extension)]
+              if len(assets)!=1: raise SystemExit(f'{client} {release["tag_name"]} must contain exactly one {extension} asset')
+              inventory[client]={'component':client,'repository':repositories[client],'tag':release['tag_name'],'published_at':release['published_at'],'url':release['html_url'],'asset':assets[0]['name']}
+              os.makedirs(f'staging/clients/{client}',exist_ok=True)
+              subprocess.run(['gh','release','download',release['tag_name'],'--repo',repositories[client],'--pattern',assets[0]['name'],'--dir',f'staging/clients/{client}'],check=True)
+          json.dump(inventory,open('staging/component-releases.json','w'),indent=2)
+          json.dump(images,open('staging/service-images.json','w'),indent=2)
+          PY
       - name: Resolve immutable service digests
         shell: bash
         run: |
           set -euo pipefail
           python3 - <<'PY'
           import json, os, subprocess
-          services = {service: f'ghcr.io/stevenzxs/cloudmeet-{service}' for service in ['gateway','app-web','api','web','prosody','jicofo','jvb']}
+          services = ['gateway','app-web','api','web','prosody','jicofo','jvb']
+          images = json.load(open('staging/service-images.json'))
+          components = json.load(open('staging/component-releases.json'))
           result = {}
-          for service, image in services.items():
-            if service == 'prosody':
-              tag = open('staging/prosody-tag').read().strip()
-              reference = open('staging/prosody-image').read().strip().split('@',1)[1]
-            else:
-              release = json.load(open(f'staging/{service}-release.json'))
-              tag = release['deployment_tag']
-              mapping=json.load(open('staging/batch-images.json'))['images']
-              reference=mapping[service].split('@',1)[1]
-              tag='digest-pinned'
-            digest = reference.split('@')[-1]
+          for service in services:
+            identity=images[service]
+            image=identity['repository']
+            reference=identity['reference']
+            digest=identity['digest']
+            if reference != f'{image}@{digest}' or components[service].get('reference') != reference:
+              raise SystemExit(f'{service} component/image identity mismatch')
             immutable = f'{image}@{digest}'
             inspection = json.loads(subprocess.check_output(['docker','buildx','imagetools','inspect',immutable,'--raw'], text=True))
             media_type = inspection.get('mediaType','')
@@ -174,7 +181,7 @@ jobs:
             arch = os.environ['ARCHITECTURE']
             if f'linux/{arch}' not in platforms:
               raise SystemExit(f'{service} {digest} has no linux/{arch} image manifest')
-            result[service] = {'repository': image, 'tag': tag, 'digest': digest, 'reference': f'{image}@{digest}', 'sourceReference': reference}
+            result[service] = {**identity, 'platforms': sorted(platforms)}
           json.dump(result, open('staging/service-images.json','w'), indent=2)
           PY
       - name: Pull and archive selected platform images (offline only)
@@ -217,7 +224,7 @@ jobs:
           cp deploy/BUNDLE-INSTALL.md staging/INSTALL.md
           ARCHITECTURE="$ARCHITECTURE" MODE="$MODE" BUNDLE_VERSION="$BUNDLE_VERSION" node - <<'JS'
           const fs = require('node:fs'); const path = require('node:path');
-              const { buildManifest, validateBundleLayout, checksumFile, buildComposeBundle, buildBundleReadme, renderCaddyfile, validateDeploymentConfig, selectClientAsset, POSTGRES_IMAGE } = require('./deploy/release-bundle.cjs');
+              const { buildManifest, validateBundleLayout, checksumFile, buildComposeBundle, buildBundleReadme, renderCaddyfile, validateDeploymentConfig, POSTGRES_IMAGE } = require('./deploy/release-bundle.cjs');
               (async () => {
                   const deployment=validateDeploymentConfig({publicUrl:process.env.PUBLIC_URL,mediaHost:process.env.MEDIA_HOST});
                   const images=JSON.parse(fs.readFileSync('staging/service-images.json'));
@@ -243,12 +250,27 @@ jobs:
               const archives=files.filter(f=>f.startsWith('images/'));
               const imageTags=process.env.MODE==='offline'?[...services.map(s=>`cloudmeet-bundle/${s}:${process.env.ARCHITECTURE}`),`cloudmeet-bundle/postgres:${process.env.ARCHITECTURE}`]:[];
               validateBundleLayout({root:{files,imageArchives:archives,imageReferences:references,imageTags},architecture:process.env.ARCHITECTURE,mode:process.env.MODE,expectedServices:services});
-              const releases={}; for(const [key,file] of Object.entries({gateway:'gateway-release.json','app-web':'app-web-release.json',api:'api-release.json',web:'web-release.json',jicofo:'jicofo-release.json',jvb:'jvb-release.json',android:'android-release.json',electron:'electron-release.json'})){const r=JSON.parse(fs.readFileSync(`staging/${file}`));releases[key]={tag:r.tag_name,url:r.html_url,asset: key==='android'||key==='electron' ? selectClientAsset({release:r,client:key}).name : null};}
-              const p=fs.readFileSync('staging/prosody-image','utf8').trim().match(/^(.*?):([^:@]+)@(sha256:[a-f0-9]{64})$/);
-              const manifest=buildManifest({architecture:process.env.ARCHITECTURE,mode:process.env.MODE,bundleVersion:process.env.BUNDLE_VERSION,releases,prosody:{tag:p[2],digest:p[3]}});
-              manifest.images=JSON.parse(fs.readFileSync('staging/service-images.json'));
+                  const components=JSON.parse(fs.readFileSync('staging/component-releases.json'));
+                  for(const service of ['gateway','app-web','api','web','prosody','jicofo','jvb']) {
+                    const image=images[service], component=components[service];
+                    if(!image || !component || image.reference!==component.reference || image.digest!==component.digest || image.repository!==component.repository) throw new Error(`Manifest image provenance mismatch for ${service}`);
+                  }
+                  for(const client of ['android','electron']) {
+                    const component=components[client];
+                    if(!component || !component.repository || !component.tag || !component.published_at || !component.url || !component.asset) throw new Error(`Incomplete ${client} release provenance`);
+                    const downloaded=fs.readdirSync(`staging/clients/${client}`);
+                    if(downloaded.length!==1 || downloaded[0]!==component.asset) throw new Error(`Downloaded ${client} asset does not match release metadata`);
+                  }
+                  const releases=Object.fromEntries(Object.entries(components).map(([key,item])=>[key,{tag:item.tag,url:item.url,asset:item.asset??null,published_at:item.published_at}]));
+               const prosody=components.prosody;
+               if(!prosody || !/^sha256:[a-f0-9]{64}$/.test(prosody.digest) || prosody.reference!==`${prosody.repository}@${prosody.digest}`) throw new Error('Invalid selected Prosody identity');
+               const manifest=buildManifest({architecture:process.env.ARCHITECTURE,mode:process.env.MODE,bundleVersion:process.env.BUNDLE_VERSION,releases,prosody:{tag:prosody.tag,digest:prosody.digest},components});
+                  manifest.images=JSON.parse(fs.readFileSync('staging/service-images.json'));
               manifest.postgres=POSTGRES_IMAGE;
-              fs.writeFileSync('staging/manifest.json',JSON.stringify(manifest,null,2)+'\n');
+                  fs.writeFileSync('staging/manifest.json',JSON.stringify(manifest,null,2)+'\n');
+                  const summary=['## Selected latest component releases','','| Component | Version | Published | Image / asset | Source |','|---|---|---|---|---|'];
+                  for(const [name,item] of Object.entries(components)){const selected=item.reference??item.asset;summary.push(`| ${name} | ${item.tag} | ${item.published_at} | ${selected} | ${item.url} |`);}
+                  fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,summary.join('\n')+'\n');
               fs.writeFileSync('staging/README.md',buildBundleReadme({bundleVersion:process.env.BUNDLE_VERSION,architecture:process.env.ARCHITECTURE,mode:process.env.MODE}));
               const checksumFiles=[]; const collect=(d)=>fs.readdirSync(d,{withFileTypes:true}).forEach(e=>e.isDirectory()?collect(path.join(d,e.name)):checksumFiles.push(path.relative('staging',path.join(d,e.name)).replaceAll('\\','/'))); collect('staging');
               const checksums=[];for(const file of checksumFiles.filter(f=>f!=='SHA256SUMS')) checksums.push(`${await checksumFile(path.join('staging',file))}  ${file}`);

@@ -40,21 +40,29 @@ test('keeps the validation step as a valid YAML block scalar', () => {
   assert.match(workflow,/run:\s*>-\s*\n\s+node -e "require\('\.\/deploy\/release-bundle\.cjs'\)\.validateDeploymentConfig\(/);
 });
 
-test('resolves images from latest formal deployment batch evidence, not latest source Releases', () => {
-  assert.match(workflow,/DEPLOYMENT_REPOSITORY/);
-  assert.match(workflow,/images\.json/);
-  assert.match(workflow,/--paginate/);
-  assert.match(workflow,/deployment_tag/);
-  assert.match(workflow,/build-evidence\.json/);
-  assert.match(workflow,/source_commit/);
-  assert.match(workflow,/\.source_commit/);
-  assert.match(workflow,/\.batch == \$batch/);
-  assert.match(workflow,/\[\.assets\[\]\.name \| select\(endswith\("-build-evidence\.json"\)\)/);
-  assert.doesNotMatch(workflow,/all\(\["gateway","app-web","api","web","jicofo","jvb"\]\[\] as \$service;/);
-  assert.match(workflow,/batch_id=\$\(jq -r '\.batch \/\/ \(\.tag_name \| sub\("\^cloudmeet-"; ""\)\)' <<<"\$batch"\)/);
-  assert.match(workflow,/jq -e --arg service "\$service" --arg batch "\$batch_id" --argjson images "\$\(cat staging\/batch-images\.json\)"/);
-  assert.match(workflow,/\$images\.images\[\$service\] \| startswith\("ghcr\.io\/stevenzxs\/cloudmeet-" \+ \$service \+ "@sha256:"\)/);
-  assert.doesNotMatch(workflow,/no published bundle mapping this source release/);
+test('resolves each service and client from its own latest formal release', () => {
+  assert.match(workflow,/SOURCE_REPOSITORIES/);
+  assert.match(workflow,/Workflow image services do not match the release-bundle service contract/);
+  assert.match(workflow,/max\(formal,key=lambda r:r\['published_at'\]\)/);
+  assert.match(workflow,/latest_release\(repositories\[service\]\)/);
+  assert.match(workflow,/stable numeric GHCR version/);
+  assert.match(workflow,/re.fullmatch\(r'\\d\+\\\.\\d\+\\\.\\d\+'/);
+  assert.match(workflow,/component-releases\.json/);
+  assert.match(workflow,/docker login ghcr\.io/);
+  assert.match(workflow,/component\/image identity mismatch/);
+  assert.match(workflow,/Downloaded \$\{client\} asset does not match release metadata/);
+  assert.match(workflow,/assets=\[a for a in release\.get\('assets',\[\]\) if a\.get\('name',''\)\.lower\(\)\.endswith\(extension\)\]/);
+  assert.doesNotMatch(workflow,/batch-images\.json|deployment_tag|build-evidence\.json|DEPLOYMENT_REPOSITORY/);
+});
+
+test('documents independent latest selection and displayed digest timestamps', () => {
+  const skill = fs.readFileSync(path.join(__dirname, '../skills/cloudmeet-deploy-help/SKILL.md'), 'utf8');
+  assert.match(skill,/latest formal release independently for each/);
+  assert.match(skill,/Prosody[\s\S]*GHCR version tag/);
+  assert.match(skill,/publication\/creation time/);
+  assert.match(skill,/image: ghcr\.io\/stevenzxs\/cloudmeet-app-web@sha256/);
+  assert.match(workflow,/GITHUB_STEP_SUMMARY/);
+  assert.match(workflow,/const manifest=buildManifest\(\{[^\n]*components\}\)/);
 });
 
 test('validates generated archive size only after creating the archive', () => {

@@ -52,17 +52,43 @@ function selectClientAsset({ release, client }) {
   return matches[0];
 }
 
-function buildManifest({ architecture, mode, bundleVersion, releases, prosody }) {
+function buildManifest({ architecture, mode, bundleVersion, releases, prosody, components }) {
   validateSelection({ architecture, mode });
   if (!bundleVersion || !releases || !prosody?.tag || !/^sha256:[a-f0-9]{64}$/.test(prosody.digest)) {
     throw new Error('Bundle version, release identities, and Prosody tag/digest are required');
   }
-  return { schemaVersion: 1, bundleVersion, architecture, mode, releases, prosody };
+  return { schemaVersion: 1, bundleVersion, architecture, mode, releases, prosody, ...(components ? { components } : {}) };
 }
 
 function serviceImageRepository(service) {
   if (!SERVICES.includes(service)) throw new Error(`Unknown service: ${service}`);
   return `ghcr.io/stevenzxs/cloudmeet-${service}`;
+}
+
+function imageReferenceFromRelease({ service, release }) {
+  const repository = serviceImageRepository(service);
+  const allReferences = [...String(release?.body ?? '').matchAll(/ghcr\.io\/stevenzxs\/cloudmeet-[\w-]+@sha256:[a-f0-9]{64}/g)].map(match => match[0]);
+  const matches = [...new Set(allReferences.filter(reference => reference.startsWith(`${repository}@`)))];
+  if (matches.length !== 1 || allReferences.length !== 1) {
+    throw new Error(`Release ${release?.tag_name ?? ''} must contain exactly one immutable image reference for ${service} in the expected repository`);
+  }
+  const reference = matches[0];
+  return { repository, tag: release.tag_name, digest: reference.slice(reference.lastIndexOf('@') + 1), reference };
+}
+
+function serviceReleaseIdentity({ service, release }) {
+  if (!release?.tag_name || !release?.published_at || !release?.html_url) throw new Error(`Release metadata is incomplete for ${service}`);
+  return { component: service, ...imageReferenceFromRelease({ service, release }), published_at: release.published_at, url: release.html_url };
+}
+
+function selectLatestGhcrVersion(versions) {
+  const candidates = versions.flatMap(version => (version.metadata?.container?.tags ?? [])
+    .filter(tag => /^\d+\.\d+\.\d+$/.test(tag) && /^sha256:[a-f0-9]{64}$/.test(version.name) && version.created_at)
+    .map(tag => ({ tag, digest: version.name, created_at: version.created_at })))
+    .filter(version => Number.isFinite(Date.parse(version.created_at)))
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  if (!candidates.length) throw new Error('No stable numeric GHCR version with a valid digest is available');
+  return candidates[0];
 }
 
 function imageForRelease({ repository, tag, digest }) {
@@ -179,4 +205,4 @@ async function checksumFile(filePath) {
   return crypto.createHash('sha256').update(bytes).digest('hex');
 }
 
-module.exports = { SERVICES, SOURCE_REPOSITORIES, DEPLOYMENT_REPOSITORY, POSTGRES_IMAGE, validateSelection, validateDeploymentConfig, renderCaddyfile, selectFormalRelease, selectRequiredAssets, selectClientAsset, buildManifest, buildBundleReadme, serviceImageRepository, imageForRelease, buildImageEnvironment, buildComposeBundle, assertFirstInstallComposeContracts, validateDigestPlatform, validateBundleLayout, checksumFile, resolveComposeImages };
+module.exports = { SERVICES, SOURCE_REPOSITORIES, DEPLOYMENT_REPOSITORY, POSTGRES_IMAGE, validateSelection, validateDeploymentConfig, renderCaddyfile, selectFormalRelease, selectRequiredAssets, selectClientAsset, buildManifest, buildBundleReadme, serviceImageRepository, imageReferenceFromRelease, serviceReleaseIdentity, selectLatestGhcrVersion, imageForRelease, buildImageEnvironment, buildComposeBundle, assertFirstInstallComposeContracts, validateDigestPlatform, validateBundleLayout, checksumFile, resolveComposeImages };
