@@ -42,12 +42,16 @@ Use the available browser automation tool for the public web app, not a source-c
 When access is available, verify and record observable evidence for:
 
 1. The public meeting page loads without a fatal browser error and serves the expected CloudMeet UI.
-2. A disposable test meeting can be opened or created using the supported web flow.
-3. A second browser context/user can join the same meeting, where a second test identity is available.
-4. The host identity/authentication path succeeds with an authorized test account and valid meeting. For a failure, correlate the browser-visible result with relevant server/API/Prosody logs; do not infer the cause solely from a generic UI message.
-5. Basic in-meeting web controls render and respond where safely testable (for example, join/leave and available audio/video controls). Do not claim audio/video media is flowing just because a control toggles.
+2. The CloudMeet login page at `/cm/login` loads and matches the expected login experience. Check the page title and visible identity, the expected form fields and primary actions, labels/help/error text where present, and links/navigation. Record missing, duplicated, malformed, or misleading elements as findings rather than assuming the route is correct because it returned HTTP 200.
+3. Check login-flow completeness without authenticating: verify required static assets load, browser console/page errors are captured, and the login-related endpoint is reachable or returns the expected unauthenticated response. Do not send credentials, submit the form, or interpret an expected unauthenticated `401`/`403` as a defect. If endpoint expectations cannot be established safely, mark that part `未验证`.
+4. A disposable test meeting can be opened or created using the supported web flow.
+5. A second browser context/user can join the same meeting, where a second test identity is available.
+6. The host identity/authentication path succeeds with an authorized test account and valid meeting. For a failure, correlate the browser-visible result with relevant server/API/Prosody logs; do not infer the cause solely from a generic UI message.
+7. Basic in-meeting web controls render and respond where safely testable (for example, join/leave and available audio/video controls). Do not claim audio/video media is flowing just because a control toggles.
 
 Do not bypass authentication, forge or expose JWTs, weaken validation, or use production users' credentials. A meeting-specific token, host secret, or expiry value is sensitive: inspect only through a safe application path and report validity/status, never the value.
+
+For the login-page check, treat correctness and completeness as distinct: correctness means the expected login page and behavior are presented without fatal UI or resource errors; completeness means all expected fields, actions, guidance, and navigation are present and usable. Compare expectations against observable product behavior or supplied requirements; do not invent an expected design or disclose implementation secrets. A real successful login is a separate check and remains `未验证` unless an authorized test account is explicitly provided.
 
 ## Phase 3 — Signaling and media evidence
 
@@ -76,6 +80,8 @@ Use this fixed, itemized format instead of a narrative summary. Keep the precond
 | 容器状态 | `cloudmeet-gateway`：运行中；`cloudmeet-app-web`：运行中；`cloudmeet-api`：运行中；`cloudmeet-api-postgres`：运行中（healthy）；`cloudmeet-web`：运行中；`cloudmeet-prosody`：运行中；`cloudmeet-jicofo`：运行中；`cloudmeet-jvb`：运行中。**汇总：8/8 个容器运行。** |
 | Prosody 健康检查 | 通过 — `/health` 返回 `OK`。 |
 | HTTPS/TLS | 通过 — 首页 HTTP 状态 `200`；证书域名和证书链校验成功。 |
+| `/cm/login` 页面正确性与完整性 | 未验证 — <页面标题/身份、登录字段和操作、提示文案/导航、静态资源、控制台错误及未认证接口响应的逐项证据；未提交凭据>。 |
+| 登录成功流程 | 未验证 — 未提供授权测试账号；未提交登录。 |
 | 网页会议/主持人验证 | 未验证 — 尚未使用授权测试身份实际创建/加入会议。 |
 | 媒体端到端 | 未验证 — 未完成两个外部浏览器客户端双向音视频测试。 |
 
@@ -105,6 +111,7 @@ Reporting rules:
 - For container status, take each actual container name from the `NAMES` column of `docker ps -a` (or the equivalent Docker inspection output), list every container by that name (for example, `cloudmeet-prosody-1`) and state individually. Then give the count, such as `8/8 个容器运行`. Do not substitute Compose service names for container names, or a bare claim like “8 个容器均运行” for the per-container list. If a container is stopped, restarting, unhealthy, or missing, state that explicitly and do not count it as running.
 - Distinguish Docker container names from Compose service names when useful, e.g. `cloudmeet-prosody-1（Compose service: prosody）`.
 - Mark each result `通过`, `失败`, `未验证`, or `受阻`, followed by concise evidence. Never convert missing evidence into a pass.
+- For `/cm/login`, report page correctness/completeness separately from successful authentication. List observed fields/actions/resources and any missing or broken items; do not submit credentials. Treat an unauthenticated `401`/`403` as expected only when that endpoint is documented or otherwise evidenced to require authentication; otherwise mark the interpretation `未验证`.
 - Give separate rows for service readiness and external end-to-end media acceptance. A UDP listener or JVB brewery membership is not proof of media flow.
 - If host authentication failed, include a dedicated row identifying the evidenced boundary and likely cause; never include token or secret values.
 - Put warnings in **注意项**, and keep confirmed facts separate from hypotheses. End with a concrete **下一步**.
