@@ -8,6 +8,14 @@ on:
         type: choice
         required: true
         options: [amd64, arm64]
+      public_url:
+        description: Public HTTPS origin for this deployment
+        type: string
+        required: true
+      media_host:
+        description: Reachable public media IPv4 address
+        type: string
+        required: true
       mode:
         description: Package connectivity mode
         type: choice
@@ -22,7 +30,21 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  validate-config:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.22.0'
+      - name: Validate deployment configuration
+        env:
+          PUBLIC_URL: ${{ inputs.public_url }}
+          MEDIA_HOST: ${{ inputs.media_host }}
+        run: node -e "require('./deploy/release-bundle.cjs').validateDeploymentConfig({publicUrl: process.env.PUBLIC_URL, mediaHost: process.env.MEDIA_HOST})"
+
   allocate:
+    needs: validate-config
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -61,6 +83,8 @@ jobs:
     env:
       ARCHITECTURE: ${{ inputs.architecture }}
       MODE: ${{ inputs.mode }}
+      PUBLIC_URL: ${{ inputs.public_url }}
+      MEDIA_HOST: ${{ inputs.media_host }}
       BUNDLE_VERSION: ${{ needs.allocate.outputs.version }}
       GH_TOKEN: ${{ github.token }}
       DEPLOYMENT_REPOSITORY: stevenzxs/cloudmeet-deploy
@@ -185,23 +209,27 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cp config/Caddyfile.public-acme staging/Caddyfile.public-acme
-          cp config/Caddyfile.private-ca staging/Caddyfile.private-ca
+          cp deploy/Caddyfile staging/Caddyfile
           cp deploy/bundle.env.example staging/default.env.example
           cp deploy/BUNDLE-INSTALL.md staging/INSTALL.md
           ARCHITECTURE="$ARCHITECTURE" MODE="$MODE" BUNDLE_VERSION="$BUNDLE_VERSION" node - <<'JS'
           const fs = require('node:fs'); const path = require('node:path');
-          const { buildManifest, validateBundleLayout, checksumFile, buildComposeBundle, buildBundleReadme, selectClientAsset, POSTGRES_IMAGE } = require('./deploy/release-bundle.cjs');
-          (async () => {
-              const images=JSON.parse(fs.readFileSync('staging/service-images.json'));
-              const bundleCompose=buildComposeBundle({compose:fs.readFileSync('config/docker-compose.yml','utf8'),images,mode:process.env.MODE,architecture:process.env.ARCHITECTURE});
-              const compose=bundleCompose.compose;
-              fs.writeFileSync('staging/compose.yaml',compose);
+              const { buildManifest, validateBundleLayout, checksumFile, buildComposeBundle, buildBundleReadme, renderCaddyfile, validateDeploymentConfig, selectClientAsset, POSTGRES_IMAGE } = require('./deploy/release-bundle.cjs');
+              (async () => {
+                  const deployment=validateDeploymentConfig({publicUrl:process.env.PUBLIC_URL,mediaHost:process.env.MEDIA_HOST});
+                  const images=JSON.parse(fs.readFileSync('staging/service-images.json'));
+                  const bundleCompose=buildComposeBundle({compose:fs.readFileSync('deploy/compose.yaml','utf8'),images,mode:process.env.MODE,architecture:process.env.ARCHITECTURE,publicUrl:deployment.publicUrl,mediaHost:deployment.mediaHost});
+                  const compose=bundleCompose.compose;
+                  fs.writeFileSync('staging/compose.yaml',compose);
+                  const caddy=renderCaddyfile(fs.readFileSync('staging/Caddyfile','utf8'),{publicUrl:deployment.publicUrl});
+                  fs.writeFileSync('staging/Caddyfile',caddy);
               const imageEnv=bundleCompose.env;
               fs.writeFileSync('staging/IMAGE-REFERENCES',imageEnv);
               const defaults=fs.readFileSync('staging/default.env.example','utf8');
               const values=Object.fromEntries(imageEnv.trim().split('\n').map(line=>line.split('=')));
-              const rendered=defaults.replace(/^IMAGE_[A-Z_]+=.*$/gm,line=>`${line.split('=')[0]}=${values[line.split('=')[0]]}`);
+              const rendered=defaults.replace(/^IMAGE_[A-Z_]+=.*$/gm,line=>`${line.split('=')[0]}=${values[line.split('=')[0]]}`)
+                .replace(/^PUBLIC_URL=.*$/m,`PUBLIC_URL=${deployment.publicUrl}`)
+                .replace(/^MEDIA_HOST=.*$/m,`MEDIA_HOST=${deployment.mediaHost}`);
               if(/^IMAGE_[A-Z_]+=REPLACE/m.test(rendered)) throw new Error('An image placeholder was not resolved');
               fs.writeFileSync('staging/default.env.example',rendered);
               fs.writeFileSync('staging/image-references.json',JSON.stringify({references:bundleCompose.references,archives:process.env.MODE==='offline'?['gateway','app-web','api','web','prosody','jicofo','jvb','postgres']:[]},null,2)+'\n');

@@ -10,11 +10,32 @@ const {
   imageForRelease,
   serviceImageRepository,
   validateDigestPlatform,
-  selectClientAsset,
   buildImageEnvironment,
   buildComposeBundle,
+  validateDeploymentConfig,
+  selectClientAsset,
   buildBundleReadme,
+  renderCaddyfile,
 } = require('./release-bundle.cjs');
+
+test('validates an HTTPS origin and public media IPv4 without changing their values', () => {
+  assert.deepEqual(validateDeploymentConfig({ publicUrl: 'https://meet.example.com', mediaHost: '203.0.113.9' }), {
+    publicUrl: 'https://meet.example.com', hostname: 'meet.example.com', mediaHost: '203.0.113.9',
+  });
+  assert.deepEqual(validateDeploymentConfig({ publicUrl: 'https://meet.example.com/', mediaHost: '203.0.113.9' }), {
+    publicUrl: 'https://meet.example.com', hostname: 'meet.example.com', mediaHost: '203.0.113.9',
+  });
+});
+
+test('rejects incomplete or non-origin deployment configuration', () => {
+  for (const publicUrl of [undefined, '', 'http://meet.example.com', 'https://user:pass@meet.example.com', 'https://meet.example.com/path', 'https://meet.example.com?x=1', 'https://meet.example.com/#frag']) {
+    assert.throws(() => validateDeploymentConfig({ publicUrl, mediaHost: '203.0.113.9' }), /HTTPS origin/);
+  }
+  for (const mediaHost of [undefined, '', '203.0.113.999', '203.0.113', '2001:db8::1', 'media.example.com']) {
+    assert.throws(() => validateDeploymentConfig({ publicUrl: 'https://meet.example.com', mediaHost }), /IPv4/);
+  }
+});
+
 
 test('accepts only supported architecture and package mode', () => {
   assert.deepEqual(validateSelection({ architecture: 'amd64', mode: 'online' }), { architecture: 'amd64', mode: 'online' });
@@ -91,32 +112,41 @@ test('selects only the expected installable client artifact extension', () => {
 
 test('generates exact image environment for online digests and offline local tags', () => {
   const images=Object.fromEntries(['gateway','app-web','api','web','prosody','jicofo','jvb'].map(name=>[name,{repository:`ghcr.io/stevenzxs/cloudmeet-${name}`,tag:'test-tag',reference:`ghcr.io/stevenzxs/cloudmeet-${name}:test-tag@sha256:${'e'.repeat(64)}`,digest:`sha256:${'e'.repeat(64)}`}]))
-  const online=buildImageEnvironment({images,architecture:'amd64',mode:'online'});
+  const online=buildImageEnvironment({images,architecture:'amd64',mode:'online',publicUrl:'https://meet.example.com',mediaHost:'203.0.113.9'});
   assert.match(online,/IMAGE_GATEWAY=ghcr.io\/stevenzxs\/cloudmeet-gateway:test-tag@sha256:/);
   assert.match(online,/IMAGE_API_POSTGRES=postgres:16\.13@sha256:/);
-  const offline=buildImageEnvironment({images,architecture:'arm64',mode:'offline'});
+  const offline=buildImageEnvironment({images,architecture:'arm64',mode:'offline',publicUrl:'https://meet.example.com',mediaHost:'203.0.113.9'});
   assert.match(offline,/IMAGE_PROSODY=cloudmeet-bundle\/prosody:arm64/);
   assert.match(offline,/IMAGE_API_POSTGRES=cloudmeet-bundle\/postgres:arm64/);
+  assert.match(online,/^PUBLIC_URL=https:\/\/meet\.example\.com$/m);
+  assert.match(online,/^MEDIA_HOST=203\.0\.113\.9$/m);
 });
 
-test('generates bundle Compose with correct local config paths and PostgreSQL reference', () => {
-  const source=require('node:fs').readFileSync('config/docker-compose.yml','utf8');
+test('renders current layout Compose and Caddy templates for the selected deployment', () => {
+  const source=require('node:fs').readFileSync('deploy/compose.yaml','utf8');
+  const caddy=require('node:fs').readFileSync('deploy/Caddyfile','utf8');
   const images=Object.fromEntries(['gateway','app-web','api','web','prosody','jicofo','jvb'].map(name=>[name,{repository:`ghcr.io/stevenzxs/cloudmeet-${name}`,tag:'test-tag',reference:`ghcr.io/stevenzxs/cloudmeet-${name}:test-tag@sha256:${'f'.repeat(64)}`,digest:`sha256:${'f'.repeat(64)}`}]))
-  const result=buildComposeBundle({compose:source,images,architecture:'arm64',mode:'offline'});
+  const result=buildComposeBundle({compose:source,images,architecture:'arm64',mode:'offline',publicUrl:'https://meet.example.com',mediaHost:'203.0.113.9'});
   assert.match(result.compose,/cloudmeet-bundle\/gateway:arm64/);
   assert.match(result.compose,/cloudmeet-bundle\/postgres:arm64/);
   assert.match(result.compose,/\.\/Caddyfile:/);
+  assert.match(result.compose,/PUBLIC_URL: https:\/\/meet\.example\.com/);
+  assert.match(result.compose,/JVB_ADVERTISE_IPS: 203\.0\.113\.9/);
+  assert.doesNotMatch(result.compose,/meet\.stevenzxs\.cn|149\.104\.22\.198/);
   assert.match(result.env,/IMAGE_GATEWAY=cloudmeet-bundle\/gateway:arm64/);
-  assert.equal(result.env.split('\n').filter(Boolean).length,8);
   assert.match(result.env,/^IMAGE_API_POSTGRES=cloudmeet-bundle\/postgres:arm64$/m);
+  assert.equal(result.env.split('\n').filter(Boolean).length,10);
   assert.equal(result.serviceReferences.length,7);
   assert.ok(result.references.includes('cloudmeet-bundle/postgres:arm64'));
-  const env=Object.fromEntries(result.env.trim().split('\n').map(line=>line.split('=')));
-  for(const [service,key] of Object.entries({'gateway':'IMAGE_GATEWAY','app-web':'IMAGE_APP_WEB','api':'IMAGE_API','web':'IMAGE_WEB','prosody':'IMAGE_PROSODY','jicofo':'IMAGE_JICOFO','jvb':'IMAGE_JVB'})) {
-    assert.match(result.compose,new RegExp(`${service}:\\n\\s+image: ${env[key].replace(/[.*+?^${}()|[\\]\\\\]/g,'\\\\$&')}`));
-  }
-  assert.match(result.compose,/api-postgres:\n\s+image: cloudmeet-bundle\/postgres:arm64/);
+  const renderedCaddy=renderCaddyfile(caddy,{publicUrl:'https://meet.example.com'});
+  assert.match(renderedCaddy,/meet\.example\.com \{/);
+  assert.doesNotMatch(renderedCaddy,/meet\.stevenzxs\.cn/);
+  const online=buildComposeBundle({compose:source,images,architecture:'amd64',mode:'online',publicUrl:'https://meet.example.com',mediaHost:'203.0.113.9'});
+  assert.match(online.compose,/image: ghcr\.io\/stevenzxs\/cloudmeet-app-web:test-tag@sha256:/);
+  assert.match(online.compose,/image: postgres:16\.13@sha256:/);
+  assert.match(online.env,/^IMAGE_API_POSTGRES=postgres:16\.13@sha256:/m);
 });
+
 
 test('gives mode-specific and correct local startup guidance', () => {
   assert.match(buildBundleReadme({bundleVersion:'1.2.3',architecture:'amd64',mode:'offline'}),/docker load -i images/);

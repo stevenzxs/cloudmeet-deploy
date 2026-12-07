@@ -24,6 +24,18 @@ test('uses main for ledger allocation and publishes to the canonical repository'
   assert.match(workflow, /stevenzxs\/cloudmeet-deploy/);
 });
 
+test('requires and validates deployment origin and media IP before allocating a version', () => {
+  assert.match(workflow, /public_url:[\s\S]*?required:\s*true/);
+  assert.match(workflow, /media_host:[\s\S]*?required:\s*true/);
+  assert.match(workflow, /validateDeploymentConfig/);
+  assert.ok(workflow.indexOf('Validate deployment configuration') < workflow.indexOf('Allocate bundle version'));
+  assert.match(workflow, /needs:\s*validate-config/);
+  assert.match(workflow,/PUBLIC_URL: \$\{\{ inputs\.public_url \}\}/);
+  assert.match(workflow,/MEDIA_HOST: \$\{\{ inputs\.media_host \}\}/);
+  assert.match(workflow,/buildComposeBundle\(\{compose:fs\.readFileSync\('deploy\/compose\.yaml'/);
+  assert.match(workflow,/renderCaddyfile/);
+});
+
 test('resolves images from latest formal deployment batch evidence, not latest source Releases', () => {
   assert.match(workflow,/DEPLOYMENT_REPOSITORY/);
   assert.match(workflow,/images\.json/);
@@ -57,5 +69,8 @@ test('checks both OCI and Docker manifest/index media types for image platforms'
 test('bundle assembly does not depend on deleted skill directories', () => {
   assert.match(workflow,/cp deploy\/bundle\.env\.example staging\/default\.env\.example/);
   assert.match(workflow,/cp deploy\/BUNDLE-INSTALL\.md staging\/INSTALL\.md/);
+  assert.match(workflow,/deploy\/compose\.yaml/);
+  assert.match(workflow,/deploy\/Caddyfile/);
+  assert.doesNotMatch(workflow,/config\/(docker-compose\.yml|Caddyfile\.)/);
   assert.doesNotMatch(workflow,/skills\/server-build-deploy/);
 });

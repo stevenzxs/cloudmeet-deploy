@@ -5,7 +5,7 @@ services:
     restart: unless-stopped
     ports: ["80:80/tcp", "443:443/tcp", "443:443/udp"]
     environment:
-      PUBLIC_URL: https://meet.stevenzxs.cn
+      PUBLIC_URL: __CLOUDMEET_PUBLIC_URL__
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
@@ -15,7 +15,7 @@ services:
     image: ${IMAGE_APP_WEB:?required}
     restart: unless-stopped
     environment:
-      VITE_JITSI_SERVER: ${VITE_JITSI_SERVER:-https://meet.stevenzxs.cn}
+      VITE_JITSI_SERVER: ${VITE_JITSI_SERVER:-__CLOUDMEET_PUBLIC_URL__}
       VITE_API_BASE_URL: ${VITE_API_BASE_URL:-}
       VITE_API_PREFIX: ${VITE_API_PREFIX:-/mapi}
       VITE_PREJOIN_ENABLED: ${VITE_PREJOIN_ENABLED:-false}
@@ -39,7 +39,7 @@ services:
         condition: service_healthy
     networks: [meet]
   api-postgres:
-    image: postgres:16.13@sha256:5d143123fdf80462d1778cd4f24b9f7ca13c87174bca19141fb194c5a1ebca59
+    image: ${IMAGE_API_POSTGRES:?required}
     restart: unless-stopped
     ports: ["5432:5432"]
     environment:
@@ -62,7 +62,7 @@ services:
       ENABLE_LETSENCRYPT: "0"
       ENABLE_AUTH: "1"
       AUTH_TYPE: jwt
-      PUBLIC_URL: https://meet.stevenzxs.cn
+      PUBLIC_URL: __CLOUDMEET_PUBLIC_URL__
       XMPP_BOSH_URL_BASE: http://cloudmeet-prosody:5280
       JWT_APP_ID: ${JWT_APP_ID:-cloudmeet}
       JWT_APP_SECRET: ${JWT_APP_SECRET:?generate a unique secret}
@@ -131,7 +131,7 @@ services:
       JVB_AUTH_PASSWORD: ${JVB_AUTH_PASSWORD:?generate a unique secret}
       JVB_BREWERY_MUC: jvbbrewery
       JVB_PORT: "10000"
-      JVB_ADVERTISE_IPS: 149.104.22.198
+      JVB_ADVERTISE_IPS: __CLOUDMEET_MEDIA_HOST__
     volumes: ["./data/jitsi/jvb:/config"]
     networks: [meet]
 networks:

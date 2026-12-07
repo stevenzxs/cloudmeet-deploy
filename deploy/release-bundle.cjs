@@ -1,6 +1,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const net = require('node:net');
 
 const SERVICES = ['gateway', 'app-web', 'api', 'web', 'prosody', 'jicofo', 'jvb'];
 const SOURCE_REPOSITORIES = {
@@ -15,6 +16,17 @@ function validateSelection({ architecture, mode }) {
   if (!['amd64', 'arm64'].includes(architecture)) throw new Error(`Unsupported architecture: ${architecture}`);
   if (!['online', 'offline'].includes(mode)) throw new Error(`Unsupported mode: ${mode}`);
   return { architecture, mode };
+}
+
+function validateDeploymentConfig({ publicUrl, mediaHost }) {
+  if (typeof publicUrl !== 'string' || !publicUrl.trim()) throw new Error('A public HTTPS origin is required');
+  let parsed;
+  try { parsed = new URL(publicUrl.trim()); } catch { throw new Error('A valid public HTTPS origin is required'); }
+  if (parsed.protocol !== 'https:' || !parsed.hostname || parsed.username || parsed.password || parsed.pathname !== '/' || parsed.search || parsed.hash) {
+    throw new Error('PUBLIC_URL must be an HTTPS origin without credentials, path, query, or fragment');
+  }
+  if (typeof mediaHost !== 'string' || net.isIP(mediaHost.trim()) !== 4) throw new Error('MEDIA_HOST must be a valid IPv4 address');
+  return { publicUrl: parsed.origin, hostname: parsed.hostname, mediaHost: mediaHost.trim() };
 }
 
 function selectFormalRelease(releases) {
@@ -58,20 +70,30 @@ function imageForRelease({ repository, tag, digest }) {
   return { repository, tag, digest, reference: `${repository}:${tag}@${digest}` };
 }
 
-function buildImageEnvironment({ images, architecture, mode }) {
+function buildImageEnvironment({ images, architecture, mode, publicUrl, mediaHost }) {
   validateSelection({ architecture, mode });
+  const deployment = validateDeploymentConfig({ publicUrl, mediaHost });
   return SERVICES.map(service => {
     const image = images[service];
     if (!image || !/^sha256:[a-f0-9]{64}$/.test(image.digest) || typeof image.tag !== 'string' || !image.tag || typeof image.repository !== 'string' || typeof image.reference !== 'string' || !image.reference.endsWith(`@${image.digest}`)) throw new Error(`Missing image identity for ${service}`);
     const value = mode === 'offline' ? `cloudmeet-bundle/${service}:${architecture}` : image.reference;
     return `IMAGE_${service.replaceAll('-', '_').toUpperCase()}=${value}`;
-  }).join('\n') + `\nIMAGE_API_POSTGRES=${mode === 'offline' ? `cloudmeet-bundle/postgres:${architecture}` : POSTGRES_IMAGE.reference}\n`;
+  }).join('\n') + `\nIMAGE_API_POSTGRES=${mode === 'offline' ? `cloudmeet-bundle/postgres:${architecture}` : POSTGRES_IMAGE.reference}\nPUBLIC_URL=${deployment.publicUrl}\nMEDIA_HOST=${deployment.mediaHost}\n`;
 }
 
-function buildComposeBundle({ compose, images, architecture, mode }) {
+function renderCaddyfile(caddyfile, { publicUrl }) {
+  const { hostname } = validateDeploymentConfig({ publicUrl, mediaHost: '127.0.0.1' });
+  const token = '__CLOUDMEET_PUBLIC_HOST__';
+  if (!caddyfile.includes(token)) throw new Error('Caddyfile is missing the public-host substitution token');
+  return caddyfile.replaceAll(token, hostname);
+}
+
+function buildComposeBundle({ compose, images, architecture, mode, publicUrl, mediaHost }) {
+  const deployment = validateDeploymentConfig({ publicUrl, mediaHost });
   const result = resolveComposeImages(compose, images, { architecture, mode });
-  const bundledCompose = result.compose.replace('./config/Caddyfile', './Caddyfile');
-  const environment = buildImageEnvironment({ images, architecture, mode });
+  const bundledCompose = result.compose.replace('./config/Caddyfile', './Caddyfile').replaceAll('__CLOUDMEET_PUBLIC_URL__', deployment.publicUrl).replaceAll('__CLOUDMEET_MEDIA_HOST__', deployment.mediaHost);
+  if (bundledCompose.includes('__CLOUDMEET_')) throw new Error('Compose template contains unresolved deployment placeholders');
+  const environment = buildImageEnvironment({ images, architecture, mode, publicUrl: deployment.publicUrl, mediaHost: deployment.mediaHost });
   return { compose: bundledCompose, env: environment, references: result.references, serviceReferences: SERVICES.map(service => `IMAGE_${service.replaceAll('-', '_').toUpperCase()}`) };
 }
 
@@ -139,4 +161,4 @@ async function checksumFile(filePath) {
   return crypto.createHash('sha256').update(bytes).digest('hex');
 }
 
-module.exports = { SERVICES, SOURCE_REPOSITORIES, DEPLOYMENT_REPOSITORY, POSTGRES_IMAGE, validateSelection, selectFormalRelease, selectRequiredAssets, selectClientAsset, buildManifest, buildBundleReadme, serviceImageRepository, imageForRelease, buildImageEnvironment, buildComposeBundle, validateDigestPlatform, validateBundleLayout, checksumFile, resolveComposeImages };
+module.exports = { SERVICES, SOURCE_REPOSITORIES, DEPLOYMENT_REPOSITORY, POSTGRES_IMAGE, validateSelection, validateDeploymentConfig, renderCaddyfile, selectFormalRelease, selectRequiredAssets, selectClientAsset, buildManifest, buildBundleReadme, serviceImageRepository, imageForRelease, buildImageEnvironment, buildComposeBundle, validateDigestPlatform, validateBundleLayout, checksumFile, resolveComposeImages };

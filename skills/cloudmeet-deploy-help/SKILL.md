@@ -1,104 +1,77 @@
 ---
 name: cloudmeet-deploy-help
-description: Use when preparing, publishing, checking, or deploying a CloudMeet deployment bundle through release-deployment-bundle.yml.
+description: Use when preparing, building, publishing, checking, or explicitly deploying a CloudMeet deployment bundle through release-deployment-bundle.yml.
 ---
 
 # CloudMeet Deployment Bundle
 
-This workflow prepares the repository Compose configuration for the requested site, commits and pushes it, then runs `.github/workflows/release-deployment-bundle.yml` to assemble and publish a deployment bundle containing `compose.yaml`. A successful bundle release is **not a deployment**. After verifying publication, ask whether the user wants the separate deployment procedure.
+This skill follows the current cleaned repository layout. The only bundle Compose source is `deploy/compose.yaml`; the Caddy template is `deploy/Caddyfile`. Do not refer to deleted `config/` or `deploy/skills/` deployment templates and do not restore them as a workaround. Publishing a bundle is not deployment.
 
-## Collect required inputs
+## Required release inputs
 
-Before editing files, collect any missing values:
+Before preparing or dispatching a bundle, obtain any missing values:
 
-- `PUBLIC_URL`: full public site origin, for example `https://meet.example.com`. Use the hostname as the deployment entry and preserve the scheme.
+- `public_url`: exact public HTTPS origin, such as `https://meet.example.com` (hostname only; no path, credentials, query, or fragment).
+- `media_host`: reachable public media IPv4 address of the target deployment host. Do not infer it from the domain or use a private address unless the operator explicitly confirms that deployment network contract.
 - `architecture`: `amd64` or `arm64`.
 - `mode`: `online` or `offline`.
 
-Do not ask again for values already explicitly supplied. Do not infer architecture or mode from the domain. The current `workflow_dispatch` contract accepts only `architecture` and `mode`; `PUBLIC_URL` is repository Compose configuration, not an Actions input.
+Do not guess these values. Validate URL and IPv4 before editing, staging, or dispatching. The workflow validates them before bundle-version allocation. TLS mode is not a workflow input in the current cleaned-layout release path; do not promise private-CA support based on deleted files. If the surviving bundle assets do not satisfy the requested TLS contract, stop and explain the missing material.
 
-Collect these only when preparing to deploy, not as a prerequisite to build the bundle:
+Runtime secrets are generated on the target host. Never ask for them in chat, put them into tracked files, include them in artifacts, command arguments, or logs.
 
-- TLS mode and the matching Caddy configuration (`public-acme` or `private-ca`).
-- Reachable public media IPv4 (`MEDIA_HOST`) and UDP media port (`MEDIA_PORT`, default `10000`).
-- Runtime secrets are generated on the target host; never request them in chat, commit them, or include them in the bundle.
+## Prepare and validate
 
-## Prepare Compose and push
+1. Inspect `git status`, branch, and current diff. Preserve all user changes, including unrelated deletions and ignored instance artifacts. Do not restore deleted files.
+2. Use only `deploy/compose.yaml` and `deploy/Caddyfile` for bundle configuration. Keep deployment-specific values as substitution placeholders in tracked templates; render the provided HTTPS origin and media IPv4 into the generated bundle only. Never write the user's values back into tracked templates.
+3. PostgreSQL must be resolved through the bundle's `IMAGE_API_POSTGRES` image contract just like the seven service image references. Confirm generated online Compose uses immutable digest references and offline Compose uses local archive tags.
+4. Validate template paths, rendered Compose/Caddy configuration, all eight image references (seven services plus PostgreSQL), checksums, and relevant tests. Run `node --test deploy/*.test.cjs`. Fail closed if a required surviving input is absent, a placeholder remains unresolved, or any generated value differs from the user-provided values.
+5. Stage only the intended files. Review staged diff for secrets and unrelated cleanup. Commit and `git push` only when the user explicitly requested those actions and the target branch is unambiguous. Otherwise stop after local validation and report the needed approval.
 
-1. Inspect `git status`, current branch, and the existing `config/docker-compose.yml` before editing. Preserve unrelated user changes and ignored deployment-instance files.
-2. Set the Compose `PUBLIC_URL` through its existing environment contract (`${PUBLIC_URL:?required}`); do not hard-code the user's domain into the tracked Compose file. Update the appropriate safe example/configuration source if the requested change requires it. The deployed `.env` value must equal the collected origin.
-3. Validate Compose syntax and variable contracts. Run relevant repository tests, including `node --test deploy/*.test.cjs`.
-4. Stage only the intended Compose/configuration and test changes. Review the staged diff for secrets and unrelated files, commit with a descriptive message, and push the intended branch. If the branch, dirty state, or remote target makes the push ambiguous, stop and ask before pushing.
-5. Confirm the pushed commit is present on the remote branch after `git push` and before dispatching Actions.
-
-Do not claim this step configures the live site: it prepares the release's Compose configuration only.
+Do not claim these steps configure a live site; they prepare a release bundle only.
 
 ## Build and publish
 
-Dispatch `.github/workflows/release-deployment-bundle.yml` on the pushed branch with exactly:
+The workflow is `.github/workflows/release-deployment-bundle.yml`. It accepts exactly `architecture`, `mode`, `public_url`, and `media_host`. The current workflow uses `main` for ledger allocation and assembly; confirm the validated changes are on that branch before dispatch. Never dispatch invalid/missing inputs.
 
-- `architecture`: the user's selected value.
-- `mode`: the user's selected value.
+The workflow selects the latest formal published deployment batch containing `images.json` and required service build evidence; it validates batch/source evidence, records `deployment_tag`, and uses the mapped immutable digests. It resolves Prosody and client releases using the workflow's existing source-selection rules; it does not rebuild services or silently substitute versions. Inspect exact failed job/logs before proposing a correction. Do not fabricate mapping evidence or change source selection outside the requested scope.
 
-This workflow selects the latest formal published deployment batch that contains `images.json` and all required service build-evidence files, records its `deployment_tag`, validates each service's `source_commit`/batch evidence, and pins service images from that batch's `images.json`. It independently resolves the latest formal Prosody GHCR version and latest Android APK / Windows MSI. It does not rebuild upstream services or require each image to match the newest source-only Release. Do not ask the user to repair a mapping merely because automatic resolution failed. Inspect the failing job and logs first, identify the exact source lookup or workflow defect, then make the smallest justified correction within the requested scope. If a required artifact is genuinely absent or fixing it needs a separate release, source-repo change, or authorization not granted, report the evidence and ask how to proceed; do not fabricate evidence or silently substitute versions.
+**Do not dispatch or publish until the operator provides all four required values and explicitly authorizes the release/build.** Merely asking to repair the skill/configuration, or supplying deployment values, is not release authorization. A request to build/publish is authorization for that release only, not deployment.
 
-Track the run to completion. On failure, inspect and report the exact failed job and `失败日志` cause; do not claim a release exists. On success, verify the GitHub Release tag, archive asset, matching `.sha256` asset and checksum, and report architecture, mode, commit, run, and release URL. After release publication succeeds, ask `是否继续部署到 <PUBLIC_URL>？`.
+Track the run to completion. On failure, inspect the failed job's `失败日志`, report the exact job and cause, and do not claim a release exists. On success, verify the GitHub Release tag, archive asset, matching `.sha256` asset and checksum, then report the commit, run, architecture, mode, `public_url`, `media_host`, and release URL. State explicitly that no server has been changed. Ask `是否继续部署到 <public_url>？` only after successful publication.
 
-## Online deployment workflow
+## Deployment approval and prerequisites
 
-A successful bundle publication is not a deployment. After verifying the Release assets and checksum, state that nothing has been installed yet and ask `是否继续部署到 <PUBLIC_URL>？`. Do not connect to or mutate a server before the user explicitly confirms deployment. A later explicit instruction such as “继续部署” authorizes deployment only to the named target and within the established instance path; it does not authorize wiping, replacing, or upgrading an unknown instance.
+Bundle publication never authorizes deployment and does not authorize deployment implicitly; **publishing is not authorization to deploy**. Do not connect to or mutate a server until the user explicitly confirms deployment. “继续部署” authorizes only the named target and established path; it does not authorize wiping, replacing, upgrading, installing Docker, changing firewalls, pruning, or deleting data.
 
-### Required deployment inputs
+Before any remote command, require:
 
-Before making changes, establish all of the following (reuse values already explicitly supplied):
+- The verified published bundle tag and mode; target SSH profile/host; absolute instance directory.
+- Exact origin, media IPv4/port, matching target architecture, and a TLS setup supported by files actually present in that published bundle.
+- Explicit first-install versus upgrade classification.
+- Explicit deployment authorization and successful connection test of the named SSH profile.
 
-- Published bundle Release tag and exact mode; for this workflow, `online` means registry-pulled immutable digest-pinned images.
-- SSH profile/host and the absolute instance directory.
-- Exact public HTTPS origin, TLS mode (`public-acme` or `private-ca`), reachable public media IPv4 (`MEDIA_HOST`) and UDP port (`MEDIA_PORT`, default `10000`). Do not infer TLS mode or media address from the hostname.
-- Whether the target is a first install or an upgrade. If it is unclear, perform only read-only preflight and stop before mutation.
+If anything is missing or conflicts with the bundle, ask; do not guess. Use the configured SSH MCP profile and do not silently switch hosts/authentication paths. Never put credentials in commands, files, history, or logs.
 
-If a required value is missing or conflicts with the published bundle/configuration, ask for it; do not guess. Runtime credentials must be generated on the target host and must never appear in chat, tracked files, workflow logs, or shell command arguments/history.
+### Read-only preflight
 
-### SSH selection and authentication
-
-- Prefer the SSH profile explicitly named by the user and verify it with the configured SSH tool's connection test before any remote command. Use `ssh-mcp-server` when that profile is available there; do not silently switch to local OpenSSH, another profile, or another host after an authentication failure.
-- If a connection test reports `ready`, proceed with remote commands through that same profile. If it reports `rejected` or `no-route`, stop and report the exact blocker; do not try credentials from chat or change SSH configuration without authorization.
-- Never place a password or private-key material in command text, shell history, repository files, or logs. Do not set up passwordless SSH as an implicit deployment step; it is a separate host-access change requiring explicit authorization.
-
-### Read-only preflight (both first install and upgrade)
-
-After explicit deployment authorization and successful SSH test, inspect read-only:
-
-1. Host identity, Linux distribution/version, CPU architecture, disk capacity, Docker Engine and Compose plugin availability.
-2. Existing containers, Compose projects, listening ports (`80/tcp`, `443/tcp`, `10000/udp`), and likely CloudMeet directories/volumes.
-3. The requested absolute instance path, including existence, contents, owner and permissions.
-4. Bundle Release tag/mode versus requested origin/TLS mode and the target architecture.
-
-Stop before mutation if the host/path is ambiguous, architecture is not `amd64` for an amd64 bundle, Docker is unavailable, the destination is non-empty for a first install, CloudMeet state already exists for a first install, or any existing state cannot confidently be classified. Do not install Docker, clean directories, prune images/volumes, change firewall rules, or modify certificate trust as part of this workflow.
+After authorization and SSH connection test, inspect host identity/OS/architecture/disk, Docker/Compose availability, containers/projects/ports/volumes, target path contents/ownership/permissions, and bundle-to-target origin/TLS/architecture compatibility. Stop before mutation if the host/path is ambiguous, architecture mismatches, Docker is absent, a first-install destination is non-empty, existing CloudMeet state is found for a first install, or state cannot be confidently classified. Do not clean or initialize an ambiguous target.
 
 ### First install
 
-Proceed only when the target is confirmed clean, the user explicitly authorized first installation on that host/path, all inputs above are established, and the `online` Release is published and verified.
-
-1. Create only the confirmed-empty instance directory; do not overwrite existing files. Place the published bundle's `compose.yaml`, Caddy templates and installation materials there. Choose the exact user-approved Caddy TLS template and install it as the bundle expects.
-2. Create the instance `.env` on the host with `PUBLIC_URL` equal to the approved origin, `MEDIA_HOST`/`MEDIA_PORT` set to the approved media endpoint, and unique cryptographically random runtime secrets. Restrict `.env` permissions to the administrator (for example `0600`). Never upload or copy a prefilled production `.env` from the workstation.
-3. Confirm the online host can authenticate to the required image registry without exposing credentials in command arguments or logs. Use the bundle's immutable image references only; do not build images or substitute floating tags.
-4. Run Compose config validation with the instance `.env`. Review the rendered service set and image references; do not print secret values.
-5. Start only the services defined by the published bundle using `docker compose --env-file .env -f compose.yaml up -d`. Do not run `down`, remove volumes, prune, or replace unrelated containers.
-6. Verify container state/health, HTTPS certificate hostname and chain, and web/API reachability. Check Prosody/Jicofo signaling and JVB network readiness. Unless a real external-client call and non-P2P media test are completed, report media acceptance as **not accepted**.
+Proceed only for an explicitly authorized first install on a confirmed clean target with all inputs established and the online bundle verified (offline bundles must use their included images and offline instructions). Create only the confirmed-empty directory. Use only bundle files; select a TLS configuration that is genuinely included/supported. Generate unique secrets on-host, restrict `.env` permissions, and set `PUBLIC_URL`, `MEDIA_HOST`, and media port to approved values. Validate rendered Compose without printing secrets, then start only the bundle's services. Never run `down`, remove volumes, prune, or replace unrelated containers. Verify service health, HTTPS/certificate, web/API, signaling, and JVB readiness. Without an external-client call and non-P2P media test, report media acceptance as **not accepted**.
 
 ### Existing instance / upgrade
 
-Do not use first-install instructions on an existing deployment. Before an upgrade, identify its exact Compose project/path, current Release/version, persistent data locations, and established backup/rollback procedure. If those cannot be established from read-only inspection, stop and ask. Preserve `.env`, database/application volumes, certificates and local overrides; do not replace them with bundle examples. Present the planned version change, backup/rollback steps and service restart impact, and obtain explicit approval for that upgrade before changing files or services. Never perform destructive cleanup or an implicit database/data migration.
+Do not apply first-install steps to an existing instance. Identify its Compose project/path, version, persistent data, local overrides, and established backup/rollback procedure using read-only inspection. If these are unclear, stop. Present the planned changes, backup/rollback, and restart impact, and obtain explicit approval for that upgrade before mutation. Preserve `.env`, databases, application state, certificates, and overrides. Never perform destructive cleanup or implicit migrations.
 
-### Completion report
+## Completion report
 
-Report the host/profile, instance path, bundle Release tag, online mode, origin, selected TLS mode, and the checks actually completed. Separate successful checks from skipped/failed checks; do not equate running containers with end-to-end media acceptance. State explicitly whether this was a first install or upgrade and whether any step was not run. Do not claim deployment succeeded if a command or verification failed.
+For a release, report exact inputs, source commit, workflow run, release tag/URL, assets/checksum verification, and state that deployment was not performed. For deployment, report SSH profile/host, path, release, architecture/mode, origin, media endpoint, first-install/upgrade classification, and each check actually completed; separate failures/skips and do not equate running containers with media acceptance.
 
-## Package contents and modes
+## Bundle contents and image semantics
 
-- **Online:** Compose uses immutable digest-pinned service image references; the host needs registry access.
-- **Offline:** includes architecture-specific archives for seven services plus PostgreSQL; load them before Compose startup.
-- Both include Compose, public Caddy templates, safe environment example, installation instructions, manifest, latest Android APK and Windows MSI, and checksums. They exclude instance `.env`, database data, signing material, private keys, and runtime secrets.
-
-The manifest records independently selected service/client source versions and the Prosody image digest. Source Release tags are not assumed to be image tags; service digests come from the matching published deployment batch's `images.json`.
+- Online bundles use digest-pinned references for seven services and pinned PostgreSQL; target needs registry access.
+- Offline bundles contain architecture-specific archives for seven services plus PostgreSQL; load the included images before Compose startup.
+- Bundle includes generated Compose, the supported Caddy config, safe env example, installation instructions, manifest, Android APK, Windows MSI, and checksums. It excludes instance `.env`, database data, signing material, private keys, and runtime secrets.
+- Manifest records selected source versions and Prosody digest. Service image digests come from the selected deployment batch `images.json`; source Release tags are not assumed to be image tags.
