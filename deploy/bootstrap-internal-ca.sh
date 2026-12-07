@@ -8,6 +8,7 @@ DEST_DIR="$ROOT_DIR/data/host-control"
 DEST="$DEST_DIR/caddy-root.crt"
 PROJECT=cloudmeet
 CONTAINER_ROOT=/data/caddy/pki/authorities/local/root.crt
+PROSODY_STORAGE_DIR="$ROOT_DIR/data/jitsi/storage/prosody"
 
 for required in "$ENV_FILE" "$COMPOSE_FILE"; do
   if [[ ! -f "$required" ]]; then
@@ -25,6 +26,8 @@ mkdir -p -- "$DEST_DIR"
 chmod 0750 -- "$DEST_DIR"
 
 compose=(docker compose --project-name "$PROJECT" --env-file "$ENV_FILE" -f "$COMPOSE_FILE")
+mkdir -p -- "$PROSODY_STORAGE_DIR"
+chown 1000:1000 -- "$PROSODY_STORAGE_DIR"
 "${compose[@]}" up -d cloudmeet-gateway
 
 temporary=$(mktemp "$DEST_DIR/.caddy-root.XXXXXX")

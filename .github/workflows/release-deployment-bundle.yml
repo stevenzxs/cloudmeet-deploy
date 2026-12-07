@@ -223,6 +223,7 @@ jobs:
                   const images=JSON.parse(fs.readFileSync('staging/service-images.json'));
                   const bundleCompose=buildComposeBundle({compose:fs.readFileSync('deploy/compose.yaml','utf8'),images,mode:process.env.MODE,architecture:process.env.ARCHITECTURE,publicUrl:deployment.publicUrl,mediaHost:deployment.mediaHost});
                   const compose=bundleCompose.compose;
+                  require('./deploy/release-bundle.cjs').assertFirstInstallComposeContracts(compose,fs.readFileSync('deploy/bootstrap-internal-ca.sh','utf8'));
                   fs.writeFileSync('staging/compose.yaml',compose);
                   const caddy=renderCaddyfile(fs.readFileSync('staging/Caddyfile','utf8'),{publicUrl:deployment.publicUrl});
                   fs.writeFileSync('staging/Caddyfile',caddy);

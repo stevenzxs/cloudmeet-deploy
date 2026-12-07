@@ -97,6 +97,24 @@ function buildComposeBundle({ compose, images, architecture, mode, publicUrl, me
   return { compose: bundledCompose, env: environment, references: result.references, serviceReferences: SERVICES.map(service => `IMAGE_${service.replaceAll('-', '_').toUpperCase()}`) };
 }
 
+function assertFirstInstallComposeContracts(compose, bootstrap) {
+  const services = compose.split(/^  (?=[\w-]+:\s*$)/m);
+  const apiService = services.find(section => section.startsWith('cloudmeet-api:\n'));
+  const prosodyService = services.find(section => section.startsWith('cloudmeet-prosody:\n'));
+  if (!apiService || !/meet:\n\s+aliases:\s*\[api\]/.test(apiService)) {
+    throw new Error('cloudmeet-api must expose the api alias on the meet network');
+  }
+  if (!prosodyService || !/\.\/data\/jitsi\/storage\/prosody:\/var\/lib\/prosody/.test(prosodyService)) {
+    throw new Error('Prosody storage bind is missing');
+  }
+  const prepareStorage = bootstrap?.indexOf('chown 1000:1000 -- "$PROSODY_STORAGE_DIR"') ?? -1;
+  const fullStart = bootstrap?.indexOf('"${compose[@]}" up -d', prepareStorage + 1) ?? -1;
+  if (prepareStorage < 0 || fullStart < 0 || prepareStorage > fullStart) {
+    throw new Error('First-install bootstrap must chown Prosody storage to uid/gid 1000 before starting Prosody');
+  }
+  return true;
+}
+
 function buildBundleReadme({ bundleVersion, architecture, mode }) {
   validateSelection({ architecture, mode });
   const modeSteps = mode === 'offline'
@@ -161,4 +179,4 @@ async function checksumFile(filePath) {
   return crypto.createHash('sha256').update(bytes).digest('hex');
 }
 
-module.exports = { SERVICES, SOURCE_REPOSITORIES, DEPLOYMENT_REPOSITORY, POSTGRES_IMAGE, validateSelection, validateDeploymentConfig, renderCaddyfile, selectFormalRelease, selectRequiredAssets, selectClientAsset, buildManifest, buildBundleReadme, serviceImageRepository, imageForRelease, buildImageEnvironment, buildComposeBundle, validateDigestPlatform, validateBundleLayout, checksumFile, resolveComposeImages };
+module.exports = { SERVICES, SOURCE_REPOSITORIES, DEPLOYMENT_REPOSITORY, POSTGRES_IMAGE, validateSelection, validateDeploymentConfig, renderCaddyfile, selectFormalRelease, selectRequiredAssets, selectClientAsset, buildManifest, buildBundleReadme, serviceImageRepository, imageForRelease, buildImageEnvironment, buildComposeBundle, assertFirstInstallComposeContracts, validateDigestPlatform, validateBundleLayout, checksumFile, resolveComposeImages };

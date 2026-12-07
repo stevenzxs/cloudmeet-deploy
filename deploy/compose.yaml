@@ -37,7 +37,9 @@ services:
     depends_on:
       api-postgres:
         condition: service_healthy
-    networks: [meet]
+    networks:
+      meet:
+        aliases: [api]
   api-postgres:
     image: ${IMAGE_API_POSTGRES:?required}
     restart: unless-stopped

@@ -85,3 +85,9 @@ test('bundle stages the internal CA bootstrap before checksumming files', () => 
   assert.ok(stage>=0 && checksums>stage);
   assert.match(workflow,/chmod \+x staging\/bootstrap-internal-ca\.sh/);
 });
+
+test('bundle assembly guards Prosody storage ownership and the app-web API alias', () => {
+  assert.match(workflow,/assertFirstInstallComposeContracts\(compose,fs\.readFileSync\('deploy\/bootstrap-internal-ca\.sh'/);
+  const helper=fs.readFileSync(path.join(__dirname, 'release-bundle.cjs'),'utf8');
+  assert.match(helper,/function assertFirstInstallComposeContracts\(compose, bootstrap\)/);
+});

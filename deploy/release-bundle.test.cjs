@@ -1,5 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const {
   validateSelection,
   selectFormalRelease,
@@ -17,6 +19,16 @@ const {
   buildBundleReadme,
   renderCaddyfile,
 } = require('./release-bundle.cjs');
+
+const composeTemplate = fs.readFileSync(path.join(__dirname, 'compose.yaml'), 'utf8');
+
+test('first-install Compose contract validator enforces API alias and Prosody storage preparation', () => {
+  const { assertFirstInstallComposeContracts } = require('./release-bundle.cjs');
+  const bootstrap = fs.readFileSync(path.join(__dirname, 'bootstrap-internal-ca.sh'), 'utf8');
+  assert.equal(assertFirstInstallComposeContracts(composeTemplate, bootstrap), true);
+  assert.throws(() => assertFirstInstallComposeContracts(composeTemplate, bootstrap.replace('chown 1000:1000 -- "$PROSODY_STORAGE_DIR"', '# chown omitted')), /chown Prosody storage to uid\/gid 1000/);
+  assert.throws(() => assertFirstInstallComposeContracts(composeTemplate.replace('aliases: [api]', 'aliases: [wrong]'), bootstrap), /cloudmeet-api must expose the api alias/);
+});
 
 test('validates an HTTPS origin and public media IPv4 without changing their values', () => {
   assert.deepEqual(validateDeploymentConfig({ publicUrl: 'https://meet.example.com', mediaHost: '203.0.113.9' }), {
@@ -127,6 +139,8 @@ test('renders current layout Compose and Caddy templates for the selected deploy
   const caddy=require('node:fs').readFileSync('deploy/Caddyfile','utf8');
   const images=Object.fromEntries(['gateway','app-web','api','web','prosody','jicofo','jvb'].map(name=>[name,{repository:`ghcr.io/stevenzxs/cloudmeet-${name}`,tag:'test-tag',reference:`ghcr.io/stevenzxs/cloudmeet-${name}:test-tag@sha256:${'f'.repeat(64)}`,digest:`sha256:${'f'.repeat(64)}`}]))
   const result=buildComposeBundle({compose:source,images,architecture:'arm64',mode:'offline',publicUrl:'https://meet.example.com',mediaHost:'203.0.113.9'});
+  const bootstrap = require('node:fs').readFileSync('deploy/bootstrap-internal-ca.sh','utf8');
+  assert.equal(require('./release-bundle.cjs').assertFirstInstallComposeContracts(result.compose,bootstrap),true);
   assert.match(result.compose,/cloudmeet-bundle\/gateway:arm64/);
   assert.match(result.compose,/cloudmeet-bundle\/postgres:arm64/);
   assert.match(result.compose,/\.\/Caddyfile:/);
@@ -149,11 +163,13 @@ test('renders current layout Compose and Caddy templates for the selected deploy
 
 test('internal CA bootstrap starts gateway first and fails closed before full startup', () => {
   const script=require('node:fs').readFileSync('deploy/bootstrap-internal-ca.sh','utf8');
+  const prepareStorage=script.indexOf('chown 1000:1000 -- "$PROSODY_STORAGE_DIR"');
   const gatewayStart=script.indexOf('up -d cloudmeet-gateway');
   const rootSource=script.indexOf('exec -T cloudmeet-gateway cat "$CONTAINER_ROOT"');
   const pemValidation=script.indexOf('openssl x509 -noout',rootSource);
   const fullStart=script.indexOf('"${compose[@]}" up -d\n');
-  assert.ok(gatewayStart>=0 && rootSource>gatewayStart && pemValidation>rootSource && fullStart>pemValidation);
+  assert.ok(prepareStorage>=0 && gatewayStart>prepareStorage && rootSource>gatewayStart && pemValidation>rootSource && fullStart>pemValidation);
+  assert.match(script,/mkdir -p -- "\$PROSODY_STORAGE_DIR"/);
   assert.match(script,/timeout|deadline|attempt/i);
   assert.match(script,/\[\[ -e "\$DEST" \|\| -L "\$DEST" \]\]/);
   assert.match(script,/--project-name "\$PROJECT"/);
