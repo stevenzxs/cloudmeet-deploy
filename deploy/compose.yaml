@@ -5,7 +5,7 @@ services:
     restart: unless-stopped
     ports: ["80:80/tcp", "443:443/tcp", "443:443/udp"]
     environment:
-      PUBLIC_URL: ${PUBLIC_URL:?required}
+      PUBLIC_URL: https://meet.stevenzxs.cn
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
@@ -15,7 +15,7 @@ services:
     image: ${IMAGE_APP_WEB:?required}
     restart: unless-stopped
     environment:
-      VITE_JITSI_SERVER: ${VITE_JITSI_SERVER:-${PUBLIC_URL:-same-origin}}
+      VITE_JITSI_SERVER: ${VITE_JITSI_SERVER:-https://meet.stevenzxs.cn}
       VITE_API_BASE_URL: ${VITE_API_BASE_URL:-}
       VITE_API_PREFIX: ${VITE_API_PREFIX:-/mapi}
       VITE_PREJOIN_ENABLED: ${VITE_PREJOIN_ENABLED:-false}
@@ -62,7 +62,7 @@ services:
       ENABLE_LETSENCRYPT: "0"
       ENABLE_AUTH: "1"
       AUTH_TYPE: jwt
-      PUBLIC_URL: ${PUBLIC_URL:?required}
+      PUBLIC_URL: https://meet.stevenzxs.cn
       XMPP_BOSH_URL_BASE: http://cloudmeet-prosody:5280
       JWT_APP_ID: ${JWT_APP_ID:-cloudmeet}
       JWT_APP_SECRET: ${JWT_APP_SECRET:?generate a unique secret}
@@ -77,8 +77,6 @@ services:
       AUTH_TYPE: jwt
       JWT_APP_ID: ${JWT_APP_ID:-cloudmeet}
       JWT_APP_SECRET: ${JWT_APP_SECRET:?generate a unique secret}
-      # Guests join by link without a token (legacy approved baseline: jitsi.env
-      # JWT_ALLOW_EMPTY=1); hosts still authenticate via host-token.
       JWT_ALLOW_EMPTY: "1"
       JICOFO_AUTH_PASSWORD: ${JICOFO_AUTH_PASSWORD:?generate a unique secret}
       JVB_AUTH_PASSWORD: ${JVB_AUTH_PASSWORD:?generate a unique secret}
@@ -124,7 +122,7 @@ services:
   cloudmeet-jvb:
     image: ${IMAGE_JVB:?required}
     restart: unless-stopped
-    ports: ["${MEDIA_PORT:-10000}:10000/udp"]
+    ports: ["10000:10000/udp"]
     environment:
       XMPP_SERVER: cloudmeet-prosody
       XMPP_AUTH_DOMAIN: auth.meet.jitsi
@@ -133,7 +131,7 @@ services:
       JVB_AUTH_PASSWORD: ${JVB_AUTH_PASSWORD:?generate a unique secret}
       JVB_BREWERY_MUC: jvbbrewery
       JVB_PORT: "10000"
-      JVB_ADVERTISE_IPS: ${MEDIA_HOST:?set reachable public media IPv4}
+      JVB_ADVERTISE_IPS: 149.104.22.198
     volumes: ["./data/jitsi/jvb:/config"]
     networks: [meet]
 networks:
