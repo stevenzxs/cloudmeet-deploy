@@ -6,7 +6,7 @@ This bundle contains the Compose file, public Caddy TLS templates, image referen
 
 - Install Docker Engine with the Docker Compose v2 plugin.
 - Create a new, empty instance directory and extract the bundle there. For upgrades, back up the existing instance and follow its established upgrade procedure; do not replace its `.env` or data directories with this example.
-- Select exactly one Caddy template: `Caddyfile.public-acme` for a publicly trusted certificate, or `Caddyfile.private-ca` for private CA mode. Copy the selected file to `config/Caddyfile`.
+- Use the bundled `Caddyfile`, already rendered for the deployment's public HTTPS origin.
 - Copy `default.env.example` to `.env` and set `PUBLIC_URL` to the public HTTPS origin, `MEDIA_HOST` to the host's reachable public IPv4, and `MEDIA_PORT` to the allowed UDP port (default `10000`). Replace every example secret with a distinct cryptographically random value. Keep `.env` private and outside version control.
 - For private CA mode, distribute and trust the generated root certificate according to the organization's device policy. Do not expose private keys or runtime secrets in this bundle.
 
@@ -15,7 +15,10 @@ This bundle contains the Compose file, public Caddy TLS templates, image referen
 1. Verify the extracted files with `sha256sum -c SHA256SUMS`.
 2. Confirm registry access for online bundles. For offline bundles, load the included image archives as described in `README.md` before starting Compose.
 3. Check rendered configuration with `docker compose --env-file .env -f compose.yaml config --quiet`.
-4. Start services with `docker compose --env-file .env -f compose.yaml up -d`.
-5. Inspect service health and logs, then verify HTTPS, certificate trust, sign-in, and meeting media in both directions from an external client.
+4. For a new instance, run `./bootstrap-internal-ca.sh`. It starts only Gateway first, exports and validates Caddy's public internal root certificate to the Prosody read-only trust mount, then starts the full Compose project. The CA private key remains in Caddy's persistent data volume; TLS peer verification remains enabled.
+5. The bootstrap refuses to overwrite an existing root file. If it fails, inspect the Gateway logs and preserve its data volume; do not create a substitute certificate or disable verification. For a deliberate recovery, first inspect the instance and only remove/replace the CA file under an approved recovery procedure.
+6. Inspect service health and logs, then verify HTTPS, certificate trust, sign-in, and meeting media in both directions from an external client.
+
+The manual `docker compose --env-file .env -f compose.yaml up -d` command is only for recovery/operation after `data/host-control/caddy-root.crt` has been established. Do not use it as the initial start command.
 
 Never place production credentials in this example, in a release asset, or in source control. Keep database volumes and application state on persistent storage. Do not remove volumes during routine upgrades.

@@ -78,3 +78,10 @@ test('bundle assembly does not depend on deleted skill directories', () => {
   assert.doesNotMatch(workflow,/config\/(docker-compose\.yml|Caddyfile\.)/);
   assert.doesNotMatch(workflow,/skills\/server-build-deploy/);
 });
+
+test('bundle stages the internal CA bootstrap before checksumming files', () => {
+  const stage=workflow.indexOf('cp deploy/bootstrap-internal-ca.sh staging/bootstrap-internal-ca.sh');
+  const checksums=workflow.indexOf("fs.writeFileSync('staging/SHA256SUMS'");
+  assert.ok(stage>=0 && checksums>stage);
+  assert.match(workflow,/chmod \+x staging\/bootstrap-internal-ca\.sh/);
+});
