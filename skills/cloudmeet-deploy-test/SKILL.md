@@ -63,13 +63,51 @@ For each failure, give the exact observed evidence and the narrowest supported e
 
 ## Report format
 
-Return a concise report with these sections:
+Use this fixed, itemized format instead of a narrative summary. Keep the precondition concise and put the actual observations in test-result rows.
 
-1. **Target and scope** — host/profile, instance/project, public origin, observation time; state “Web + server only; Electron and Android excluded”.
-2. **Summary** — overall result and whether the test is complete or partial.
-3. **Results by phase** — for every check use `通过`, `失败`, `未验证`, or `受阻`; include evidence and impact. Do not convert missing evidence into a pass.
-4. **Host-authentication findings** — if relevant, identify the validated failing boundary and likely cause; otherwise state not exercised. Never include token/secret values.
-5. **Media acceptance** — explicitly separate server readiness from external end-to-end media acceptance.
-6. **Recommended next step** — propose the smallest next diagnostic or remediation action. Ask separately before any state-changing action.
+```markdown
+前置条件：<目标 IP/域名已部署 CloudMeet；记录 SSH profile、实例路径、Compose project、测试时间>
+测试范围：网页客户端 + 服务端（不包括 Electron 和 Android）
+
+测试内容：部署功能验收
+
+| 测试目标 | 测试结果 |
+|---|---|
+| 容器状态 | `cloudmeet-gateway`：运行中；`cloudmeet-app-web`：运行中；`cloudmeet-api`：运行中；`cloudmeet-api-postgres`：运行中（healthy）；`cloudmeet-web`：运行中；`cloudmeet-prosody`：运行中；`cloudmeet-jicofo`：运行中；`cloudmeet-jvb`：运行中。**汇总：8/8 个容器运行。** |
+| Prosody 健康检查 | 通过 — `/health` 返回 `OK`。 |
+| HTTPS/TLS | 通过 — 首页 HTTP 状态 `200`；证书域名和证书链校验成功。 |
+| 网页会议/主持人验证 | 未验证 — 尚未使用授权测试身份实际创建/加入会议。 |
+| 媒体端到端 | 未验证 — 未完成两个外部浏览器客户端双向音视频测试。 |
+
+注意项：<只列有证据的错误/风险；没有则写“未发现阻断项”>
+下一步：<具体、最小的下一步；若需任何状态变更，先单独请求授权>
+```
+
+List all discovered containers separately in the container-status row (or in one sub-row per container if the report format supports nested rows), then state the aggregate count. Example:
+
+```text
+测试目标：容器状态
+测试结果：
+- cloudmeet-gateway-1：运行中
+- cloudmeet-app-web-1：运行中
+- cloudmeet-api-1：运行中
+- cloudmeet-api-postgres-1：运行中（healthy）
+- cloudmeet-web-1：运行中
+- cloudmeet-prosody-1：运行中
+- cloudmeet-jicofo-1：运行中
+- cloudmeet-jvb-1：运行中
+汇总：8 个容器均运行
+```
+
+Reporting rules:
+
+- Start with **前置条件** and **测试内容**. For each individual check, use one row with **测试目标** and **测试结果**; do not bury the findings in prose before the rows.
+- For container status, take each actual container name from the `NAMES` column of `docker ps -a` (or the equivalent Docker inspection output), list every container by that name (for example, `cloudmeet-prosody-1`) and state individually. Then give the count, such as `8/8 个容器运行`. Do not substitute Compose service names for container names, or a bare claim like “8 个容器均运行” for the per-container list. If a container is stopped, restarting, unhealthy, or missing, state that explicitly and do not count it as running.
+- Distinguish Docker container names from Compose service names when useful, e.g. `cloudmeet-prosody-1（Compose service: prosody）`.
+- Mark each result `通过`, `失败`, `未验证`, or `受阻`, followed by concise evidence. Never convert missing evidence into a pass.
+- Give separate rows for service readiness and external end-to-end media acceptance. A UDP listener or JVB brewery membership is not proof of media flow.
+- If host authentication failed, include a dedicated row identifying the evidenced boundary and likely cause; never include token or secret values.
+- Put warnings in **注意项**, and keep confirmed facts separate from hypotheses. End with a concrete **下一步**.
+- Do not report a clean bill of health if any critical web meeting, host-authentication, signaling, or media acceptance area is unverified. State the limitations plainly.
 
 Do not report a clean bill of health if any critical web, host-authentication, signaling, or media acceptance area is unverified. State limitations plainly.
