@@ -34,6 +34,7 @@ services:
       # Meeting host/guest token signing; must match prosody JWT_APP_ID/SECRET.
       JITSI_TOKEN_APP_ID: ${JWT_APP_ID:-cloudmeet}
       JITSI_TOKEN_APP_SECRET: ${JWT_APP_SECRET:?generate a unique secret}
+      TRANSCRIPT_INGEST_SERVICE_TOKEN: ${TRANSCRIPT_INGEST_SERVICE_TOKEN:-}
     depends_on:
       api-postgres:
         condition: service_healthy
@@ -84,6 +85,8 @@ services:
       JVB_AUTH_PASSWORD: ${JVB_AUTH_PASSWORD:?generate a unique secret}
       CLOUDMEET_HOST_CONTROL_CA: /host-control/caddy-root.crt
       XMPP_MUC_MODULES: muc_host_transfer
+      TRANSCRIPT_DELIVERY_ENDPOINT: https://cloudmeet-gateway:9443/internal/transcripts/v1
+      TRANSCRIPT_INGEST_SERVICE_TOKEN: ${TRANSCRIPT_INGEST_SERVICE_TOKEN:-}
       HOST_ROLE_CHECK_SECRET: ${JITSI_ROLE_CHECK_SECRET:?generate a unique secret}
       HOST_ROLE_CHECK_URL: https://cloudmeet-gateway:9443/internal/host-role/v1/check
       HOST_TRANSFER_ENABLED: "true"

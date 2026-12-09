@@ -33,6 +33,31 @@ test('first-install Compose contract validator enforces API alias and Prosody st
   assert.throws(() => assertFirstInstallComposeContracts(composeTemplate.replace('aliases: [api]', 'aliases: [wrong]'), bootstrap), /cloudmeet-api must expose the api alias/);
 });
 
+test('wires transcript delivery module, HTTPS API endpoint and shared optional service token', () => {
+  const prosodyTemplate = fs.readFileSync(path.join(__dirname, '../../cloudmeet-prosody/docker/prosody/rootfs/defaults/conf.d/jitsi-meet.cfg.lua'), 'utf8');
+  const apiCompose = composeTemplate.split('  cloudmeet-api:\n')[1].split('\n  api-postgres:')[0];
+  const prosodyCompose = composeTemplate.split('  cloudmeet-prosody:\n')[1].split('\n  cloudmeet-jicofo:')[0];
+  const envExample = fs.readFileSync(path.join(__dirname, 'bundle.env.example'), 'utf8');
+  const caddyTemplate = fs.readFileSync(path.join(__dirname, 'Caddyfile'), 'utf8');
+  const prosodyDockerfile = fs.readFileSync(path.join(__dirname, '../../cloudmeet-prosody/docker/prosody/Dockerfile'), 'utf8');
+  const prosodyReleaseWorkflow = fs.readFileSync(path.join(__dirname, '../../cloudmeet-prosody/.github/workflows/release-prosody.yml'), 'utf8');
+
+  assert.match(prosodyTemplate, /"muc_meeting_id";[\s\S]*?"transcript_delivery";/);
+  assert.match(prosodyDockerfile, /COPY jitsi-plugins\/cloudmeet\/ \/prosody-plugins\//);
+  assert.match(prosodyReleaseWorkflow, /context: \./);
+  assert.match(prosodyReleaseWorkflow, /file: docker\/prosody\/Dockerfile/);
+  assert.match(prosodyTemplate, /transcript_delivery_endpoint\s*=\s*"\{\{ \.Env\.TRANSCRIPT_DELIVERY_ENDPOINT \}\}"/);
+  assert.match(prosodyTemplate, /transcript_delivery_service_token\s*=\s*"\{\{ \.Env\.TRANSCRIPT_INGEST_SERVICE_TOKEN \}\}"/);
+  assert.match(apiCompose, /TRANSCRIPT_INGEST_SERVICE_TOKEN:\s*\$\{TRANSCRIPT_INGEST_SERVICE_TOKEN:-\}/);
+  assert.match(prosodyCompose, /TRANSCRIPT_INGEST_SERVICE_TOKEN:\s*\$\{TRANSCRIPT_INGEST_SERVICE_TOKEN:-\}/);
+  assert.match(prosodyCompose, /TRANSCRIPT_DELIVERY_ENDPOINT:\s*https:\/\/cloudmeet-gateway:9443\/internal\/transcripts\/v1/);
+  assert.match(caddyTemplate, /method POST[\s\S]*?path[^\n]*\/internal\/transcripts\/v1/);
+  assert.match(caddyTemplate, /rewrite \* \/mapi\{uri\}[\s\S]*?reverse_proxy cloudmeet-api:9000/);
+  assert.match(caddyTemplate, /@internal path \/internal \/internal\/\* \/mapi\/internal \/mapi\/internal\/\*/);
+  assert.match(envExample, /^TRANSCRIPT_INGEST_SERVICE_TOKEN=$/m);
+  assert.doesNotMatch(envExample, /TRANSCRIPT_INGEST_SERVICE_TOKEN=\S+/);
+});
+
 test('validates an HTTPS origin and public media IPv4 without changing their values', () => {
   assert.deepEqual(validateDeploymentConfig({ publicUrl: 'https://meet.example.com', mediaHost: '203.0.113.9' }), {
     publicUrl: 'https://meet.example.com', hostname: 'meet.example.com', mediaHost: '203.0.113.9',

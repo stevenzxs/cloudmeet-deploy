@@ -20,7 +20,7 @@ https://cloudmeet-gateway:9443 {
 	tls internal
 	@allowed {
 		method POST
-		path /internal/host-role/v1/check /internal/host-role/v1/rotate /internal/host-role/v1/complete /internal/host-role/v1/status /internal/host-role/v1/rebind /internal/host-role/v1/claim /internal/host-role/v1/reclaim
+		path /internal/host-role/v1/check /internal/host-role/v1/rotate /internal/host-role/v1/complete /internal/host-role/v1/status /internal/host-role/v1/rebind /internal/host-role/v1/claim /internal/host-role/v1/reclaim /internal/transcripts/v1
 	}
 	handle @allowed {
 		rewrite * /mapi{uri}
