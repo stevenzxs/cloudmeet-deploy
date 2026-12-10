@@ -90,6 +90,7 @@ test('wires Jigasi Bailian ASR credentials only to Jigasi with transcript-only s
   assert.match(jigasiCompose, /\.\/data\/jigasi\/transcripts:\/var\/lib\/jigasi\/transcripts/);
   assert.doesNotMatch(jigasiCompose, /\/audio|\/recording/i);
   assert.doesNotMatch(apiCompose + prosodyCompose, /JIGASI_BAILIAN_API_KEY|BAILIAN_WORKSPACE_ID/);
+  assert.match(prosodyCompose, /JIGASI_XMPP_PASSWORD:\s*\$\{JIGASI_XMPP_PASSWORD:\?required\}/);
   assert.match(envExample, /^JIGASI_BAILIAN_ASR_ENABLED=true$/m);
   assert.doesNotMatch(envExample, /JIGASI_BAILIAN_ASR_ENDPOINT/);
   assert.match(envExample, /^JIGASI_SIP_ENABLED=false$/m);

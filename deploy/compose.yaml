@@ -88,6 +88,7 @@ services:
       JWT_ALLOW_EMPTY: "1"
       JICOFO_AUTH_PASSWORD: ${JICOFO_AUTH_PASSWORD:?generate a unique secret}
       JVB_AUTH_PASSWORD: ${JVB_AUTH_PASSWORD:?generate a unique secret}
+      JIGASI_XMPP_PASSWORD: ${JIGASI_XMPP_PASSWORD:?required}
       CLOUDMEET_HOST_CONTROL_CA: /host-control/caddy-root.crt
       XMPP_MUC_MODULES: muc_host_transfer
       TRANSCRIPT_DELIVERY_ENDPOINT: https://cloudmeet-gateway:9443/internal/transcripts/v1
