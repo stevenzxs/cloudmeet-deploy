@@ -108,7 +108,7 @@ jobs:
           set -euo pipefail
           python3 - <<'PY'
           import json, os, re, subprocess
-          services = ['gateway','app-web','api','web','prosody','jicofo','jvb']
+          services = ['gateway','app-web','api','web','prosody','jicofo','jvb','jigasi']
           clients = {'android': ('android', '.apk'), 'electron': ('electron', '.msi')}
           def gh_json(args): return json.loads(subprocess.check_output(['gh','api',*args], text=True))
           repositories=json.loads(subprocess.check_output(['node','-e',"process.stdout.write(JSON.stringify(require('./deploy/release-bundle.cjs').SOURCE_REPOSITORIES))"],text=True))
@@ -156,7 +156,7 @@ jobs:
           set -euo pipefail
           python3 - <<'PY'
           import json, os, subprocess
-          services = ['gateway','app-web','api','web','prosody','jicofo','jvb']
+          services = ['gateway','app-web','api','web','prosody','jicofo','jvb','jigasi']
           images = json.load(open('staging/service-images.json'))
           components = json.load(open('staging/component-releases.json'))
           result = {}
@@ -213,6 +213,7 @@ jobs:
           IMAGE_PROSODY: ghcr.io/stevenzxs/cloudmeet-prosody:validation@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
           IMAGE_JICOFO: ghcr.io/stevenzxs/cloudmeet-jicofo:validation@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
           IMAGE_JVB: ghcr.io/stevenzxs/cloudmeet-jvb:validation@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          IMAGE_JIGASI: ghcr.io/stevenzxs/cloudmeet-jigasi:validation@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
           IMAGE_API_POSTGRES: postgres:16.13@sha256:5d143123fdf80462d1778cd4f24b9f7ca13c87174bca19141fb194c5a1ebca59
         shell: bash
         run: |
@@ -243,15 +244,15 @@ jobs:
                 .replace(/^MEDIA_HOST=.*$/m,`MEDIA_HOST=${deployment.mediaHost}`);
               if(/^IMAGE_[A-Z_]+=REPLACE/m.test(rendered)) throw new Error('An image placeholder was not resolved');
               fs.writeFileSync('staging/default.env.example',rendered);
-              fs.writeFileSync('staging/image-references.json',JSON.stringify({references:bundleCompose.references,archives:process.env.MODE==='offline'?['gateway','app-web','api','web','prosody','jicofo','jvb','postgres']:[]},null,2)+'\n');
-              const references=bundleCompose.serviceReferences.map((_,index)=>['gateway','app-web','api','web','prosody','jicofo','jvb'][index]);
+              fs.writeFileSync('staging/image-references.json',JSON.stringify({references:bundleCompose.references,archives:process.env.MODE==='offline'?['gateway','app-web','api','web','prosody','jicofo','jvb','jigasi','postgres']:[]},null,2)+'\n');
+              const references=bundleCompose.serviceReferences.map((_,index)=>['gateway','app-web','api','web','prosody','jicofo','jvb','jigasi'][index]);
               const files=[]; const walk=(d)=>fs.readdirSync(d,{withFileTypes:true}).forEach(e=>e.isDirectory()?walk(path.join(d,e.name)):files.push(path.relative('staging',path.join(d,e.name)).replaceAll('\\','/'))); walk('staging');
-              const services=['gateway','app-web','api','web','prosody','jicofo','jvb'];
+              const services=['gateway','app-web','api','web','prosody','jicofo','jvb','jigasi'];
               const archives=files.filter(f=>f.startsWith('images/'));
               const imageTags=process.env.MODE==='offline'?[...services.map(s=>`cloudmeet-bundle/${s}:${process.env.ARCHITECTURE}`),`cloudmeet-bundle/postgres:${process.env.ARCHITECTURE}`]:[];
               validateBundleLayout({root:{files,imageArchives:archives,imageReferences:references,imageTags},architecture:process.env.ARCHITECTURE,mode:process.env.MODE,expectedServices:services});
                   const components=JSON.parse(fs.readFileSync('staging/component-releases.json'));
-                  for(const service of ['gateway','app-web','api','web','prosody','jicofo','jvb']) {
+                  for(const service of ['gateway','app-web','api','web','prosody','jicofo','jvb','jigasi']) {
                     const image=images[service], component=components[service];
                     if(!image || !component || image.reference!==component.reference || image.digest!==component.digest || image.repository!==component.repository) throw new Error(`Manifest image provenance mismatch for ${service}`);
                   }
@@ -278,11 +279,13 @@ jobs:
           })().catch(e=>{console.error(e);process.exitCode=1});
           JS
           (cd staging && sha256sum --check SHA256SUMS)
-          (cd staging && docker compose --env-file default.env.example -f compose.yaml config --quiet)
+          cp staging/default.env.example "$RUNNER_TEMP/compose-validation.env"
+          printf '\nJIGASI_BAILIAN_API_KEY=validation-placeholder\nBAILIAN_WORKSPACE_ID=validation-workspace\n' >> "$RUNNER_TEMP/compose-validation.env"
+          (cd staging && docker compose --env-file "$RUNNER_TEMP/compose-validation.env" -f compose.yaml config --quiet)
           if [[ "$MODE" == offline ]]; then
-            for service in gateway app-web api web prosody jicofo jvb; do docker load --input "staging/images/${service}.tar" >/dev/null; done
+            for service in gateway app-web api web prosody jicofo jvb jigasi; do docker load --input "staging/images/${service}.tar" >/dev/null; done
             docker load --input staging/images/postgres.tar >/dev/null
-            for service in gateway app-web api web prosody jicofo jvb; do docker image inspect "cloudmeet-bundle/${service}:${ARCHITECTURE}" >/dev/null; done
+            for service in gateway app-web api web prosody jicofo jvb jigasi; do docker image inspect "cloudmeet-bundle/${service}:${ARCHITECTURE}" >/dev/null; done
             docker image inspect "cloudmeet-bundle/postgres:${ARCHITECTURE}" >/dev/null
           fi
           tar -czf "cloudmeet-deployment-${BUNDLE_VERSION}-${ARCHITECTURE}-${MODE}.tar.gz" -C staging .

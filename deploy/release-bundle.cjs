@@ -3,10 +3,10 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const net = require('node:net');
 
-const SERVICES = ['gateway', 'app-web', 'api', 'web', 'prosody', 'jicofo', 'jvb'];
+const SERVICES = ['gateway', 'app-web', 'api', 'web', 'prosody', 'jicofo', 'jvb', 'jigasi'];
 const SOURCE_REPOSITORIES = {
   gateway: 'stevenzxs/caddy', 'app-web': 'stevenzxs/jitsi-meet-web', api: 'stevenzxs/jitsi-meet-api',
-  web: 'stevenzxs/jitsi-meet', prosody: 'stevenzxs/jitsi-meet-prosody', jicofo: 'stevenzxs/jicofo', jvb: 'stevenzxs/jvb',
+  web: 'stevenzxs/jitsi-meet', prosody: 'stevenzxs/jitsi-meet-prosody', jicofo: 'stevenzxs/jicofo', jvb: 'stevenzxs/jvb', jigasi: 'stevenzxs/cloudmeet-jigasi',
   android: 'stevenzxs/jm', electron: 'stevenzxs/jitsi-meet-electron',
 };
 const DEPLOYMENT_REPOSITORY = 'stevenzxs/cloudmeet-deploy';
@@ -185,13 +185,13 @@ function validateBundleLayout({ root, architecture, mode, expectedServices = SER
   for (const prefix of requiredClients) if (!root.files.some(file => file.startsWith(prefix))) throw new Error(`Missing client payload: ${prefix}`);
   const refs = [...new Set(root.imageReferences)].map(ref => ref.replace(/^IMAGE_/, '').toLowerCase().replaceAll('_', '-')).sort();
   const expected = [...expectedServices].map(ref => ref.replace(/^IMAGE_/, '').toLowerCase().replaceAll('_', '-')).sort();
-  if (JSON.stringify(refs) !== JSON.stringify(expected)) throw new Error('Expected exactly seven service image references');
+  if (JSON.stringify(refs) !== JSON.stringify(expected)) throw new Error(`Expected exactly ${expected.length} service image references`);
   const archives = root.imageArchives;
   if (mode === 'online' && archives.length) throw new Error('Online bundle must not contain an image archive');
   if (mode === 'offline') {
     const expectedArchives = [...expectedServices, 'postgres'].sort();
     const archiveNames = archives.map(file => path.basename(file, '.tar')).sort();
-    if (JSON.stringify(archiveNames) !== JSON.stringify(expectedArchives)) throw new Error('Offline bundle requires exactly seven service image archives and one postgres image archive');
+    if (JSON.stringify(archiveNames) !== JSON.stringify(expectedArchives)) throw new Error(`Offline bundle requires exactly ${expectedServices.length} service image archives and one postgres image archive`);
     for (const service of expectedServices) {
       if (!root.imageTags?.includes(`cloudmeet-bundle/${service}:${architecture}`)) throw new Error(`Offline image archive is missing local tag for ${service}`);
     }

@@ -58,6 +58,44 @@ test('wires transcript delivery module, HTTPS API endpoint and shared optional s
   assert.doesNotMatch(envExample, /TRANSCRIPT_INGEST_SERVICE_TOKEN=\S+/);
 });
 
+test('wires Bailian minutes to API only with disabled defaults and no checked-in API key', () => {
+  const apiCompose = composeTemplate.split('  cloudmeet-api:\n')[1].split('\n  api-postgres:')[0];
+  const envExample = fs.readFileSync(path.join(__dirname, 'bundle.env.example'), 'utf8');
+  assert.match(apiCompose, /MEETING_MINUTES_BAILIAN_ENABLED:\s*\$\{MEETING_MINUTES_BAILIAN_ENABLED:-false\}/);
+  assert.match(apiCompose, /MEETING_MINUTES_SCHEDULER_ENABLED:\s*\$\{MEETING_MINUTES_SCHEDULER_ENABLED:-false\}/);
+  assert.match(apiCompose, /BAILIAN_API_KEY:\s*\$\{BAILIAN_API_KEY:-\}/);
+  assert.match(apiCompose, /BAILIAN_MINUTES_MODEL:\s*\$\{BAILIAN_MINUTES_MODEL:-qwen3\.7-flash\}/);
+  assert.match(envExample, /^MEETING_MINUTES_BAILIAN_ENABLED=false$/m);
+  assert.match(envExample, /^MEETING_MINUTES_SCHEDULER_ENABLED=false$/m);
+  assert.match(envExample, /^BAILIAN_API_KEY=$/m);
+  assert.doesNotMatch(envExample, /^BAILIAN_API_KEY=\S+/m);
+});
+
+test('wires Jigasi Bailian ASR credentials only to Jigasi with transcript-only storage', () => {
+  const jigasiCompose = composeTemplate.split('  cloudmeet-jigasi:\n')[1]?.split('\n  cloudmeet-jvb:')[0];
+  const apiCompose = composeTemplate.split('  cloudmeet-api:\n')[1].split('\n  api-postgres:')[0];
+  const prosodyCompose = composeTemplate.split('  cloudmeet-prosody:\n')[1].split('\n  cloudmeet-jicofo:')[0];
+  const envExample = fs.readFileSync(path.join(__dirname, 'bundle.env.example'), 'utf8');
+
+  assert.ok(jigasiCompose, 'Compose must define cloudmeet-jigasi');
+  assert.match(jigasiCompose, /image:\s*\$\{IMAGE_JIGASI:\?required\}/);
+  assert.match(jigasiCompose, /JIGASI_BAILIAN_ASR_ENABLED:\s*\$\{JIGASI_BAILIAN_ASR_ENABLED:-true\}/);
+  assert.match(jigasiCompose, /JIGASI_BAILIAN_API_KEY:\s*\$\{JIGASI_BAILIAN_API_KEY:\?required\}/);
+  assert.match(jigasiCompose, /BAILIAN_WORKSPACE_ID:\s*\$\{BAILIAN_WORKSPACE_ID:\?required\}/);
+  assert.match(jigasiCompose, /JIGASI_BAILIAN_ASR_MODEL:\s*\$\{JIGASI_BAILIAN_ASR_MODEL:-qwen-audio-3\.0-asr-flash-streaming\}/);
+  assert.match(jigasiCompose, /JIGASI_BAILIAN_ASR_ENDPOINT:\s*\$\{JIGASI_BAILIAN_ASR_ENDPOINT:-wss:\/\/BAILIAN_WORKSPACE_ID\.cn-beijing\.maas\.aliyuncs\.com\/api-ws\/v1\/inference\}/);
+  assert.match(jigasiCompose, /JIGASI_BREWERY_ENABLED:\s*"true"/);
+  assert.match(jigasiCompose, /JIGASI_TRANSCRIPT_DIR:\s*\/var\/lib\/jigasi\/transcripts/);
+  assert.match(jigasiCompose, /\.\/data\/jigasi\/transcripts:\/var\/lib\/jigasi\/transcripts/);
+  assert.doesNotMatch(jigasiCompose, /\/audio|\/recording/i);
+  assert.doesNotMatch(apiCompose + prosodyCompose, /JIGASI_BAILIAN_API_KEY|BAILIAN_WORKSPACE_ID/);
+  assert.match(envExample, /^JIGASI_BAILIAN_ASR_ENABLED=true$/m);
+  assert.match(envExample, /^JIGASI_BAILIAN_ASR_ENDPOINT=wss:\/\/BAILIAN_WORKSPACE_ID\.cn-beijing\.maas\.aliyuncs\.com\/api-ws\/v1\/inference$/m);
+  assert.match(envExample, /^JIGASI_BAILIAN_API_KEY=$/m);
+  assert.match(envExample, /^BAILIAN_WORKSPACE_ID=$/m);
+  assert.doesNotMatch(envExample, /^JIGASI_BAILIAN_API_KEY=\S+/m);
+});
+
 test('validates an HTTPS origin and public media IPv4 without changing their values', () => {
   assert.deepEqual(validateDeploymentConfig({ publicUrl: 'https://meet.example.com', mediaHost: '203.0.113.9' }), {
     publicUrl: 'https://meet.example.com', hostname: 'meet.example.com', mediaHost: '203.0.113.9',
@@ -157,8 +195,8 @@ test('preserves independent component release provenance in the bundle manifest'
   assert.equal(JSON.stringify(manifest).includes('secret'), false);
 });
 
-test('requires seven service references and client payloads in both modes', () => {
-  const services = ['gateway', 'app-web', 'api', 'web', 'prosody', 'jicofo', 'jvb'];
+test('requires eight service references and client payloads in both modes', () => {
+  const services = ['gateway', 'app-web', 'api', 'web', 'prosody', 'jicofo', 'jvb', 'jigasi'];
   const online = { files: ['clients/android/app.apk', 'clients/electron/app.msi'], imageArchives: [], imageReferences: services.map(s=>`IMAGE_${s.replaceAll('-','_').toUpperCase()}`) };
   assert.equal(validateBundleLayout({ root: online, architecture: 'amd64', mode: 'online', expectedServices: services }), true);
   assert.throws(() => validateBundleLayout({ root: { ...online, imageArchives: ['images/api.tar'] }, architecture: 'amd64', mode: 'online', expectedServices: services }), /online.*image archive/i);
@@ -171,11 +209,11 @@ test('requires seven service references and client payloads in both modes', () =
 test('rewrites Compose image references to immutable digests and local archive tags', () => {
   const compose = `services:\n  gateway:\n    image: \u0024{IMAGE_GATEWAY:?required}\n  api-postgres:\n    image: \u0024{IMAGE_API_POSTGRES:?required}\n`;
   const result = resolveComposeImages(compose, {
-    ...Object.fromEntries(['gateway','app-web','api','web','prosody','jicofo','jvb'].map(name=>[name,{repository:`ghcr.io/stevenzxs/cloudmeet-${name}`,tag:'v1',reference:`ghcr.io/stevenzxs/cloudmeet-${name}:v1@sha256:${'b'.repeat(64)}`,digest:`sha256:${'b'.repeat(64)}`}]))
+    ...Object.fromEntries(['gateway','app-web','api','web','prosody','jicofo','jvb','jigasi'].map(name=>[name,{repository:`ghcr.io/stevenzxs/cloudmeet-${name}`,tag:'v1',reference:`ghcr.io/stevenzxs/cloudmeet-${name}:v1@sha256:${'b'.repeat(64)}`,digest:`sha256:${'b'.repeat(64)}`}]))
   }, { mode: 'offline', architecture: 'amd64' });
   assert.match(result.compose, /image: cloudmeet-bundle\/gateway:amd64/);
   assert.match(result.compose, /image: cloudmeet-bundle\/postgres:amd64/);
-  assert.equal(result.images.length, 8);
+  assert.equal(result.images.length, 9);
   assert.match(result.references.join('\n'), /cloudmeet-bundle\/postgres:amd64/);
 });
 
@@ -195,7 +233,7 @@ test('selects only the expected installable client artifact extension', () => {
 });
 
 test('generates exact image environment for online digests and offline local tags', () => {
-  const images=Object.fromEntries(['gateway','app-web','api','web','prosody','jicofo','jvb'].map(name=>[name,{repository:`ghcr.io/stevenzxs/cloudmeet-${name}`,tag:'test-tag',reference:`ghcr.io/stevenzxs/cloudmeet-${name}:test-tag@sha256:${'e'.repeat(64)}`,digest:`sha256:${'e'.repeat(64)}`}]))
+  const images=Object.fromEntries(['gateway','app-web','api','web','prosody','jicofo','jvb','jigasi'].map(name=>[name,{repository:`ghcr.io/stevenzxs/cloudmeet-${name}`,tag:'test-tag',reference:`ghcr.io/stevenzxs/cloudmeet-${name}:test-tag@sha256:${'e'.repeat(64)}`,digest:`sha256:${'e'.repeat(64)}`}]))
   const online=buildImageEnvironment({images,architecture:'amd64',mode:'online',publicUrl:'https://meet.example.com',mediaHost:'203.0.113.9'});
   assert.match(online,/IMAGE_GATEWAY=ghcr.io\/stevenzxs\/cloudmeet-gateway:test-tag@sha256:/);
   assert.match(online,/IMAGE_API_POSTGRES=postgres:16\.13@sha256:/);
@@ -209,7 +247,7 @@ test('generates exact image environment for online digests and offline local tag
 test('renders current layout Compose and Caddy templates for the selected deployment', () => {
   const source=require('node:fs').readFileSync('deploy/compose.yaml','utf8');
   const caddy=require('node:fs').readFileSync('deploy/Caddyfile','utf8');
-  const images=Object.fromEntries(['gateway','app-web','api','web','prosody','jicofo','jvb'].map(name=>[name,{repository:`ghcr.io/stevenzxs/cloudmeet-${name}`,tag:'test-tag',reference:`ghcr.io/stevenzxs/cloudmeet-${name}:test-tag@sha256:${'f'.repeat(64)}`,digest:`sha256:${'f'.repeat(64)}`}]))
+  const images=Object.fromEntries(['gateway','app-web','api','web','prosody','jicofo','jvb','jigasi'].map(name=>[name,{repository:`ghcr.io/stevenzxs/cloudmeet-${name}`,tag:'test-tag',reference:`ghcr.io/stevenzxs/cloudmeet-${name}:test-tag@sha256:${'f'.repeat(64)}`,digest:`sha256:${'f'.repeat(64)}`}]))
   const result=buildComposeBundle({compose:source,images,architecture:'arm64',mode:'offline',publicUrl:'https://meet.example.com',mediaHost:'203.0.113.9'});
   const bootstrap = require('node:fs').readFileSync('deploy/bootstrap-internal-ca.sh','utf8');
   assert.equal(require('./release-bundle.cjs').assertFirstInstallComposeContracts(result.compose,bootstrap),true);
@@ -221,8 +259,8 @@ test('renders current layout Compose and Caddy templates for the selected deploy
   assert.doesNotMatch(result.compose,/meet\.stevenzxs\.cn|149\.104\.22\.198/);
   assert.match(result.env,/IMAGE_GATEWAY=cloudmeet-bundle\/gateway:arm64/);
   assert.match(result.env,/^IMAGE_API_POSTGRES=cloudmeet-bundle\/postgres:arm64$/m);
-  assert.equal(result.env.split('\n').filter(Boolean).length,10);
-  assert.equal(result.serviceReferences.length,7);
+  assert.equal(result.env.split('\n').filter(Boolean).length,11);
+  assert.equal(result.serviceReferences.length,8);
   assert.ok(result.references.includes('cloudmeet-bundle/postgres:arm64'));
   const renderedCaddy=renderCaddyfile(caddy,{publicUrl:'https://meet.example.com'});
   assert.match(renderedCaddy,/meet\.example\.com \{/);

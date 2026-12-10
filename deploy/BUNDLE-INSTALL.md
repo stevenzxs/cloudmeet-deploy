@@ -9,6 +9,8 @@ This bundle contains the Compose file, public Caddy TLS templates, image referen
 - Use the bundled `Caddyfile`, already rendered for the deployment's public HTTPS origin.
 - Copy `default.env.example` to `.env` and set `PUBLIC_URL` to the public HTTPS origin, `MEDIA_HOST` to the host's reachable public IPv4, and `MEDIA_PORT` to the allowed UDP port (default `10000`). Replace every example secret with a distinct cryptographically random value. Keep `.env` private and outside version control.
 - For private CA mode, distribute and trust the generated root certificate according to the organization's device policy. Do not expose private keys or runtime secrets in this bundle.
+- Configure the required Jigasi SIP and XMPP credentials and Bailian Beijing ASR key/Workspace ID in `.env`. ASR defaults to enabled; missing or invalid provider settings fail closed and do not fall back to Google. The minutes-generation Bailian key remains API-only.
+- Jigasi stores final TXT/JSON transcripts under `data/jigasi/transcripts`; keep this directory on restricted persistent storage. Raw audio recording is disabled. Ensure backup/snapshot retention for this directory is no longer than seven days; the Jigasi cleanup service deletes transcript directories after their seven-day expiry.
 
 ## Verify and start
 

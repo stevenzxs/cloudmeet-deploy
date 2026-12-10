@@ -35,6 +35,11 @@ services:
       JITSI_TOKEN_APP_ID: ${JWT_APP_ID:-cloudmeet}
       JITSI_TOKEN_APP_SECRET: ${JWT_APP_SECRET:?generate a unique secret}
       TRANSCRIPT_INGEST_SERVICE_TOKEN: ${TRANSCRIPT_INGEST_SERVICE_TOKEN:-}
+      MEETING_MINUTES_BAILIAN_ENABLED: ${MEETING_MINUTES_BAILIAN_ENABLED:-false}
+      MEETING_MINUTES_SCHEDULER_ENABLED: ${MEETING_MINUTES_SCHEDULER_ENABLED:-false}
+      BAILIAN_API_KEY: ${BAILIAN_API_KEY:-}
+      BAILIAN_MINUTES_ENDPOINT: ${BAILIAN_MINUTES_ENDPOINT:-https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions}
+      BAILIAN_MINUTES_MODEL: ${BAILIAN_MINUTES_MODEL:-qwen3.7-flash}
     depends_on:
       api-postgres:
         condition: service_healthy
@@ -123,6 +128,36 @@ services:
       JICOFO_AUTH_PASSWORD: ${JICOFO_AUTH_PASSWORD:?generate a unique secret}
       JVB_BREWERY_MUC: jvbbrewery
     volumes: ["./data/jitsi/jicofo:/config"]
+    networks: [meet]
+  cloudmeet-jigasi:
+    image: ${IMAGE_JIGASI:?required}
+    restart: unless-stopped
+    environment:
+      XMPP_SERVER: cloudmeet-prosody
+      XMPP_DOMAIN: meet.jitsi
+      XMPP_AUTH_DOMAIN: auth.meet.jitsi
+      XMPP_INTERNAL_MUC_DOMAIN: internal-muc.meet.jitsi
+      JIGASI_XMPP_USER: jigasi
+      JIGASI_XMPP_PASSWORD: ${JIGASI_XMPP_PASSWORD:?required}
+      JIGASI_BREWERY_ENABLED: "true"
+      JIGASI_BREWERY_MUC: JigasiBrewery
+      JIGASI_SIP_USER: ${JIGASI_SIP_USER:?required}
+      JIGASI_SIP_PASSWORD: ${JIGASI_SIP_PASSWORD:?required}
+      JIGASI_SIP_SERVER: ${JIGASI_SIP_SERVER:?required}
+      JIGASI_DOMAIN_BASE: meet.jitsi
+      JIGASI_BAILIAN_ASR_ENABLED: ${JIGASI_BAILIAN_ASR_ENABLED:-true}
+      JIGASI_BAILIAN_API_KEY: ${JIGASI_BAILIAN_API_KEY:?required}
+      BAILIAN_WORKSPACE_ID: ${BAILIAN_WORKSPACE_ID:?required}
+      JIGASI_BAILIAN_ASR_MODEL: ${JIGASI_BAILIAN_ASR_MODEL:-qwen-audio-3.0-asr-flash-streaming}
+      JIGASI_BAILIAN_ASR_ENDPOINT: ${JIGASI_BAILIAN_ASR_ENDPOINT:-wss://BAILIAN_WORKSPACE_ID.cn-beijing.maas.aliyuncs.com/api-ws/v1/inference}
+      JIGASI_TRANSCRIPT_DIR: /var/lib/jigasi/transcripts
+    volumes:
+      - ./data/jigasi/transcripts:/var/lib/jigasi/transcripts
+    depends_on:
+      cloudmeet-prosody:
+        condition: service_started
+      cloudmeet-jicofo:
+        condition: service_started
     networks: [meet]
   cloudmeet-jvb:
     image: ${IMAGE_JVB:?required}
