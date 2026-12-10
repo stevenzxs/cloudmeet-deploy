@@ -141,15 +141,15 @@ services:
       JIGASI_XMPP_PASSWORD: ${JIGASI_XMPP_PASSWORD:?required}
       JIGASI_BREWERY_ENABLED: "true"
       JIGASI_BREWERY_MUC: JigasiBrewery
-      JIGASI_SIP_USER: ${JIGASI_SIP_USER:?required}
-      JIGASI_SIP_PASSWORD: ${JIGASI_SIP_PASSWORD:?required}
-      JIGASI_SIP_SERVER: ${JIGASI_SIP_SERVER:?required}
+      JIGASI_SIP_ENABLED: ${JIGASI_SIP_ENABLED:-false}
+      JIGASI_SIP_USER: ${JIGASI_SIP_USER:-}
+      JIGASI_SIP_PASSWORD: ${JIGASI_SIP_PASSWORD:-}
+      JIGASI_SIP_SERVER: ${JIGASI_SIP_SERVER:-}
       JIGASI_DOMAIN_BASE: meet.jitsi
       JIGASI_BAILIAN_ASR_ENABLED: ${JIGASI_BAILIAN_ASR_ENABLED:-true}
       JIGASI_BAILIAN_API_KEY: ${JIGASI_BAILIAN_API_KEY:?required}
       BAILIAN_WORKSPACE_ID: ${BAILIAN_WORKSPACE_ID:?required}
       JIGASI_BAILIAN_ASR_MODEL: ${JIGASI_BAILIAN_ASR_MODEL:-qwen-audio-3.0-asr-flash-streaming}
-      JIGASI_BAILIAN_ASR_ENDPOINT: ${JIGASI_BAILIAN_ASR_ENDPOINT:-wss://BAILIAN_WORKSPACE_ID.cn-beijing.maas.aliyuncs.com/api-ws/v1/inference}
       JIGASI_TRANSCRIPT_DIR: /var/lib/jigasi/transcripts
     volumes:
       - ./data/jigasi/transcripts:/var/lib/jigasi/transcripts

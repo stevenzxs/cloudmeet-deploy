@@ -83,14 +83,16 @@ test('wires Jigasi Bailian ASR credentials only to Jigasi with transcript-only s
   assert.match(jigasiCompose, /JIGASI_BAILIAN_API_KEY:\s*\$\{JIGASI_BAILIAN_API_KEY:\?required\}/);
   assert.match(jigasiCompose, /BAILIAN_WORKSPACE_ID:\s*\$\{BAILIAN_WORKSPACE_ID:\?required\}/);
   assert.match(jigasiCompose, /JIGASI_BAILIAN_ASR_MODEL:\s*\$\{JIGASI_BAILIAN_ASR_MODEL:-qwen-audio-3\.0-asr-flash-streaming\}/);
-  assert.match(jigasiCompose, /JIGASI_BAILIAN_ASR_ENDPOINT:\s*\$\{JIGASI_BAILIAN_ASR_ENDPOINT:-wss:\/\/BAILIAN_WORKSPACE_ID\.cn-beijing\.maas\.aliyuncs\.com\/api-ws\/v1\/inference\}/);
+  assert.doesNotMatch(jigasiCompose, /JIGASI_BAILIAN_ASR_ENDPOINT/);
+  assert.match(jigasiCompose, /JIGASI_SIP_ENABLED:\s*\$\{JIGASI_SIP_ENABLED:-false\}/);
   assert.match(jigasiCompose, /JIGASI_BREWERY_ENABLED:\s*"true"/);
   assert.match(jigasiCompose, /JIGASI_TRANSCRIPT_DIR:\s*\/var\/lib\/jigasi\/transcripts/);
   assert.match(jigasiCompose, /\.\/data\/jigasi\/transcripts:\/var\/lib\/jigasi\/transcripts/);
   assert.doesNotMatch(jigasiCompose, /\/audio|\/recording/i);
   assert.doesNotMatch(apiCompose + prosodyCompose, /JIGASI_BAILIAN_API_KEY|BAILIAN_WORKSPACE_ID/);
   assert.match(envExample, /^JIGASI_BAILIAN_ASR_ENABLED=true$/m);
-  assert.match(envExample, /^JIGASI_BAILIAN_ASR_ENDPOINT=wss:\/\/BAILIAN_WORKSPACE_ID\.cn-beijing\.maas\.aliyuncs\.com\/api-ws\/v1\/inference$/m);
+  assert.doesNotMatch(envExample, /JIGASI_BAILIAN_ASR_ENDPOINT/);
+  assert.match(envExample, /^JIGASI_SIP_ENABLED=false$/m);
   assert.match(envExample, /^JIGASI_BAILIAN_API_KEY=$/m);
   assert.match(envExample, /^BAILIAN_WORKSPACE_ID=$/m);
   assert.doesNotMatch(envExample, /^JIGASI_BAILIAN_API_KEY=\S+/m);
