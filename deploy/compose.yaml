@@ -72,6 +72,7 @@ services:
       AUTH_TYPE: jwt
       PUBLIC_URL: __CLOUDMEET_PUBLIC_URL__
       XMPP_BOSH_URL_BASE: http://cloudmeet-prosody:5280
+      NGINX_RESOLVER: 127.0.0.11 valid=10s ipv6=off
       JWT_APP_ID: ${JWT_APP_ID:-cloudmeet}
       JWT_APP_SECRET: ${JWT_APP_SECRET:?generate a unique secret}
       XMPP_SERVER: cloudmeet-prosody
