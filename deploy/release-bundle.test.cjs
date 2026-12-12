@@ -94,6 +94,7 @@ test('wires Jigasi Bailian ASR credentials only to Jigasi with transcript-only s
   const jicofoCompose = composeTemplate.split('  cloudmeet-jicofo:\n')[1].split('\n  cloudmeet-jigasi:')[0];
   assert.match(jicofoCompose, /JIGASI_BREWERY_MUC:\s*JigasiBrewery/);
   assert.match(jicofoCompose, /ENABLE_TRANSCRIPTIONS:\s*"1"/);
+  assert.match(jicofoCompose, /JICOFO_TRUSTED_DOMAINS:\s*hidden\.meet\.jitsi,auth\.meet\.jitsi/);
   assert.match(envExample, /^JIGASI_BAILIAN_ASR_ENABLED=true$/m);
   assert.doesNotMatch(envExample, /JIGASI_BAILIAN_ASR_ENDPOINT/);
   assert.match(envExample, /^JIGASI_SIP_ENABLED=false$/m);

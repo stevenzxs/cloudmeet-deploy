@@ -139,6 +139,7 @@ services:
       JVB_BREWERY_MUC: jvbbrewery
       JIGASI_BREWERY_MUC: JigasiBrewery
       ENABLE_TRANSCRIPTIONS: "1"
+      JICOFO_TRUSTED_DOMAINS: hidden.meet.jitsi,auth.meet.jitsi
     volumes: ["./data/jitsi/jicofo:/config"]
     networks: [meet]
   cloudmeet-jigasi:
