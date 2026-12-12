@@ -102,6 +102,15 @@ test('wires Jigasi Bailian ASR credentials only to Jigasi with transcript-only s
   assert.doesNotMatch(envExample, /^JIGASI_BAILIAN_API_KEY=\S+/m);
 });
 
+test('keeps Jitsi transcription enabled in a versioned custom config mounted read-only', () => {
+  const customConfig = fs.readFileSync(path.join(__dirname, 'jitsi-web/custom-config.js'), 'utf8');
+  const webCompose = composeTemplate.split('  cloudmeet-web:\n')[1].split('\n  cloudmeet-prosody:')[0];
+
+  assert.match(customConfig, /config\.transcription\s*=\s*\{\s*\.\.\.\(config\.transcription\s*\|\|\s*\{\}\),\s*enabled:\s*true,?\s*\}/);
+  assert.doesNotMatch(customConfig, /disableClosedCaptions|preferredLanguage|translationLanguages|autoCaptionOnRecord/);
+  assert.match(webCompose, /type:\s*bind[\s\S]*?source:\s*\.\/jitsi-web\/custom-config\.js[\s\S]*?target:\s*\/config\/custom-config\.js[\s\S]*?read_only:\s*true[\s\S]*?create_host_path:\s*false/);
+});
+
 test('validates an HTTPS origin and public media IPv4 without changing their values', () => {
   assert.deepEqual(validateDeploymentConfig({ publicUrl: 'https://meet.example.com', mediaHost: '203.0.113.9' }), {
     publicUrl: 'https://meet.example.com', hostname: 'meet.example.com', mediaHost: '203.0.113.9',

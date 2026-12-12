@@ -76,7 +76,15 @@ services:
       JWT_APP_ID: ${JWT_APP_ID:-cloudmeet}
       JWT_APP_SECRET: ${JWT_APP_SECRET:?generate a unique secret}
       XMPP_SERVER: cloudmeet-prosody
-    volumes: ["./data/jitsi/web:/config", "./data/jitsi/storage/web:/storage"]
+    volumes:
+      - ./data/jitsi/web:/config
+      - ./data/jitsi/storage/web:/storage
+      - type: bind
+        source: ./jitsi-web/custom-config.js
+        target: /config/custom-config.js
+        read_only: true
+        bind:
+          create_host_path: false
     networks: [meet]
   cloudmeet-prosody:
     image: ${IMAGE_PROSODY:?required}

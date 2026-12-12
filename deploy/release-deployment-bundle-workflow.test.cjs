@@ -15,3 +15,8 @@ test('workflow release, archive and docker-load inventories match the bundle ser
   assert.match(workflow, /JIGASI_BAILIAN_API_KEY=validation-placeholder/);
   assert.match(workflow, /BAILIAN_WORKSPACE_ID=validation-workspace/);
 });
+
+test('deployment bundle copies the versioned Jitsi Web custom config into staging', () => {
+  const workflow = fs.readFileSync('.github/workflows/release-deployment-bundle.yml', 'utf8');
+  assert.match(workflow, /mkdir -p staging\/jitsi-web[\s\S]*?cp deploy\/jitsi-web\/custom-config\.js staging\/jitsi-web\/custom-config\.js/);
+});

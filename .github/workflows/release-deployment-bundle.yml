@@ -221,6 +221,8 @@ jobs:
           cp deploy/Caddyfile staging/Caddyfile
           cp deploy/bootstrap-internal-ca.sh staging/bootstrap-internal-ca.sh
           chmod +x staging/bootstrap-internal-ca.sh
+          mkdir -p staging/jitsi-web
+          cp deploy/jitsi-web/custom-config.js staging/jitsi-web/custom-config.js
           cp deploy/bundle.env.example staging/default.env.example
           cp deploy/BUNDLE-INSTALL.md staging/INSTALL.md
           ARCHITECTURE="$ARCHITECTURE" MODE="$MODE" BUNDLE_VERSION="$BUNDLE_VERSION" node - <<'JS'
