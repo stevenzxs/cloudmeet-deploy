@@ -31,6 +31,7 @@ services:
       JITSI_MEET_DB_USERNAME: jitsi_meet
       JITSI_MEET_DB_PASSWORD: ${API_POSTGRES_PASSWORD:?generate a unique secret}
       JITSI_ROLE_CHECK_SECRET: ${JITSI_ROLE_CHECK_SECRET:?generate a unique secret}
+      JIGASI_BAILIAN_ASR_ENABLED: ${JIGASI_BAILIAN_ASR_ENABLED:-true}
       # Meeting host/guest token signing; must match prosody JWT_APP_ID/SECRET.
       JITSI_TOKEN_APP_ID: ${JWT_APP_ID:-cloudmeet}
       JITSI_TOKEN_APP_SECRET: ${JWT_APP_SECRET:?generate a unique secret}
@@ -139,7 +140,7 @@ services:
       JVB_BREWERY_MUC: jvbbrewery
       JIGASI_BREWERY_MUC: JigasiBrewery
       ENABLE_TRANSCRIPTIONS: "1"
-      JICOFO_TRUSTED_DOMAINS: hidden.meet.jitsi,auth.meet.jitsi
+      JICOFO_TRUSTED_DOMAINS: hidden.meet.jitsi,auth.meet.jitsi,jigasi
     volumes: ["./data/jitsi/jicofo:/config"]
     networks: [meet]
   cloudmeet-jigasi:
@@ -160,9 +161,8 @@ services:
       JIGASI_SIP_SERVER: ${JIGASI_SIP_SERVER:-}
       JIGASI_DOMAIN_BASE: meet.jitsi
       JIGASI_BAILIAN_ASR_ENABLED: ${JIGASI_BAILIAN_ASR_ENABLED:-true}
-      JIGASI_BAILIAN_API_KEY: ${JIGASI_BAILIAN_API_KEY:?required}
-      BAILIAN_WORKSPACE_ID: ${BAILIAN_WORKSPACE_ID:?required}
       JIGASI_BAILIAN_ASR_MODEL: ${JIGASI_BAILIAN_ASR_MODEL:-qwen-audio-3.0-asr-flash-streaming}
+      JIGASI_BAILIAN_ASR_CONFIG_URL: http://api:9000/mapi/internal/jigasi/v1/asr-config
       JIGASI_TRANSCRIPT_DIR: /var/lib/jigasi/transcripts
     volumes:
       - ./data/jigasi/transcripts:/var/lib/jigasi/transcripts

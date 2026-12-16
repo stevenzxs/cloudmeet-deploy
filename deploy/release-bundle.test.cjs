@@ -39,6 +39,7 @@ test('wires transcript delivery module, HTTPS API endpoint and shared optional s
   const prosodyCompose = composeTemplate.split('  cloudmeet-prosody:\n')[1].split('\n  cloudmeet-jicofo:')[0];
   const envExample = fs.readFileSync(path.join(__dirname, 'bundle.env.example'), 'utf8');
   const caddyTemplate = fs.readFileSync(path.join(__dirname, 'Caddyfile'), 'utf8');
+  const publicGatewayCompose = composeTemplate.split('  cloudmeet-gateway:\n')[1]?.split('\n  cloudmeet-app-web:')[0] || '';
   const prosodyDockerfile = fs.readFileSync(path.join(__dirname, '../../cloudmeet-prosody/docker/prosody/Dockerfile'), 'utf8');
   const prosodyReleaseWorkflow = fs.readFileSync(path.join(__dirname, '../../cloudmeet-prosody/.github/workflows/release-prosody.yml'), 'utf8');
 
@@ -54,6 +55,7 @@ test('wires transcript delivery module, HTTPS API endpoint and shared optional s
   assert.match(caddyTemplate, /method POST[\s\S]*?path[^\n]*\/internal\/transcripts\/v1/);
   assert.match(caddyTemplate, /rewrite \* \/mapi\{uri\}[\s\S]*?reverse_proxy cloudmeet-api:9000/);
   assert.match(caddyTemplate, /@internal path \/internal \/internal\/\* \/mapi\/internal \/mapi\/internal\/\*/);
+  assert.doesNotMatch(publicGatewayCompose, /reverse_proxy[^\n]*api:9000|JIGASI_BAILIAN_API_KEY|BAILIAN_WORKSPACE_ID/);
   assert.match(envExample, /^TRANSCRIPT_INGEST_SERVICE_TOKEN=$/m);
   assert.doesNotMatch(envExample, /TRANSCRIPT_INGEST_SERVICE_TOKEN=\S+/);
 });
@@ -64,6 +66,7 @@ test('wires Bailian minutes to API only with disabled defaults and no checked-in
   assert.match(apiCompose, /MEETING_MINUTES_BAILIAN_ENABLED:\s*\$\{MEETING_MINUTES_BAILIAN_ENABLED:-false\}/);
   assert.match(apiCompose, /MEETING_MINUTES_SCHEDULER_ENABLED:\s*\$\{MEETING_MINUTES_SCHEDULER_ENABLED:-false\}/);
   assert.match(apiCompose, /BAILIAN_API_KEY:\s*\$\{BAILIAN_API_KEY:-\}/);
+  assert.doesNotMatch(apiCompose, /JIGASI_BAILIAN_API_KEY|BAILIAN_WORKSPACE_ID/);
   assert.match(apiCompose, /BAILIAN_MINUTES_MODEL:\s*\$\{BAILIAN_MINUTES_MODEL:-qwen3\.7-flash\}/);
   assert.match(envExample, /^MEETING_MINUTES_BAILIAN_ENABLED=false$/m);
   assert.match(envExample, /^MEETING_MINUTES_SCHEDULER_ENABLED=false$/m);
@@ -80,21 +83,21 @@ test('wires Jigasi Bailian ASR credentials only to Jigasi with transcript-only s
   assert.ok(jigasiCompose, 'Compose must define cloudmeet-jigasi');
   assert.match(jigasiCompose, /image:\s*\$\{IMAGE_JIGASI:\?required\}/);
   assert.match(jigasiCompose, /JIGASI_BAILIAN_ASR_ENABLED:\s*\$\{JIGASI_BAILIAN_ASR_ENABLED:-true\}/);
-  assert.match(jigasiCompose, /JIGASI_BAILIAN_API_KEY:\s*\$\{JIGASI_BAILIAN_API_KEY:\?required\}/);
-  assert.match(jigasiCompose, /BAILIAN_WORKSPACE_ID:\s*\$\{BAILIAN_WORKSPACE_ID:\?required\}/);
+  assert.doesNotMatch(jigasiCompose, /JIGASI_BAILIAN_API_KEY|BAILIAN_WORKSPACE_ID/);
   assert.match(jigasiCompose, /JIGASI_BAILIAN_ASR_MODEL:\s*\$\{JIGASI_BAILIAN_ASR_MODEL:-qwen-audio-3\.0-asr-flash-streaming\}/);
+  assert.match(jigasiCompose, /JIGASI_BAILIAN_ASR_CONFIG_URL:\s*http:\/\/api:9000\/mapi\/internal\/jigasi\/v1\/asr-config/);
   assert.doesNotMatch(jigasiCompose, /JIGASI_BAILIAN_ASR_ENDPOINT/);
   assert.match(jigasiCompose, /JIGASI_SIP_ENABLED:\s*\$\{JIGASI_SIP_ENABLED:-false\}/);
   assert.match(jigasiCompose, /JIGASI_BREWERY_ENABLED:\s*"true"/);
   assert.match(jigasiCompose, /JIGASI_TRANSCRIPT_DIR:\s*\/var\/lib\/jigasi\/transcripts/);
   assert.match(jigasiCompose, /\.\/data\/jigasi\/transcripts:\/var\/lib\/jigasi\/transcripts/);
   assert.doesNotMatch(jigasiCompose, /\/audio|\/recording/i);
-  assert.doesNotMatch(apiCompose + prosodyCompose, /JIGASI_BAILIAN_API_KEY|BAILIAN_WORKSPACE_ID/);
+  assert.doesNotMatch(prosodyCompose, /JIGASI_BAILIAN_API_KEY|BAILIAN_WORKSPACE_ID/);
   assert.match(prosodyCompose, /JIGASI_XMPP_PASSWORD:\s*\$\{JIGASI_XMPP_PASSWORD:\?required\}/);
   const jicofoCompose = composeTemplate.split('  cloudmeet-jicofo:\n')[1].split('\n  cloudmeet-jigasi:')[0];
   assert.match(jicofoCompose, /JIGASI_BREWERY_MUC:\s*JigasiBrewery/);
   assert.match(jicofoCompose, /ENABLE_TRANSCRIPTIONS:\s*"1"/);
-  assert.match(jicofoCompose, /JICOFO_TRUSTED_DOMAINS:\s*hidden\.meet\.jitsi,auth\.meet\.jitsi/);
+  assert.match(jicofoCompose, /JICOFO_TRUSTED_DOMAINS:\s*hidden\.meet\.jitsi,auth\.meet\.jitsi,jigasi/);
   assert.match(envExample, /^JIGASI_BAILIAN_ASR_ENABLED=true$/m);
   assert.doesNotMatch(envExample, /JIGASI_BAILIAN_ASR_ENDPOINT/);
   assert.match(envExample, /^JIGASI_SIP_ENABLED=false$/m);
