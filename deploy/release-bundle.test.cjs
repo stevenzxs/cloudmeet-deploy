@@ -60,16 +60,18 @@ test('wires transcript delivery module, HTTPS API endpoint and shared optional s
   assert.doesNotMatch(envExample, /TRANSCRIPT_INGEST_SERVICE_TOKEN=\S+/);
 });
 
-test('wires Bailian minutes to API only with disabled defaults and no checked-in API key', () => {
+test('wires Bailian minutes to API with enabled defaults, kill switches, and no checked-in API key', () => {
   const apiCompose = composeTemplate.split('  cloudmeet-api:\n')[1].split('\n  api-postgres:')[0];
   const envExample = fs.readFileSync(path.join(__dirname, 'bundle.env.example'), 'utf8');
-  assert.match(apiCompose, /MEETING_MINUTES_BAILIAN_ENABLED:\s*\$\{MEETING_MINUTES_BAILIAN_ENABLED:-false\}/);
-  assert.match(apiCompose, /MEETING_MINUTES_SCHEDULER_ENABLED:\s*\$\{MEETING_MINUTES_SCHEDULER_ENABLED:-false\}/);
+  assert.match(apiCompose, /MEETING_MINUTES_BAILIAN_ENABLED:\s*\$\{MEETING_MINUTES_BAILIAN_ENABLED:-true\}/);
+  assert.match(apiCompose, /MEETING_MINUTES_SCHEDULER_ENABLED:\s*\$\{MEETING_MINUTES_SCHEDULER_ENABLED:-true\}/);
+  assert.match(apiCompose, /MEETING_MINUTES_FINALIZER_ENABLED:\s*\$\{MEETING_MINUTES_FINALIZER_ENABLED:-true\}/);
   assert.match(apiCompose, /BAILIAN_API_KEY:\s*\$\{BAILIAN_API_KEY:-\}/);
   assert.doesNotMatch(apiCompose, /JIGASI_BAILIAN_API_KEY|BAILIAN_WORKSPACE_ID/);
   assert.match(apiCompose, /BAILIAN_MINUTES_MODEL:\s*\$\{BAILIAN_MINUTES_MODEL:-qwen3\.7-flash\}/);
-  assert.match(envExample, /^MEETING_MINUTES_BAILIAN_ENABLED=false$/m);
-  assert.match(envExample, /^MEETING_MINUTES_SCHEDULER_ENABLED=false$/m);
+  assert.match(envExample, /^MEETING_MINUTES_BAILIAN_ENABLED=true$/m);
+  assert.match(envExample, /^MEETING_MINUTES_SCHEDULER_ENABLED=true$/m);
+  assert.match(envExample, /^MEETING_MINUTES_FINALIZER_ENABLED=true$/m);
   assert.match(envExample, /^BAILIAN_API_KEY=$/m);
   assert.doesNotMatch(envExample, /^BAILIAN_API_KEY=\S+/m);
 });
